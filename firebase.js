@@ -81,7 +81,7 @@ const S = Schema;
 const esquema = S.object({ properties: {
   eh_nota: S.boolean(), mercado: S.string(), cnpj: S.string(), data: S.string(), chave: S.string(), total: S.number(),
   itens: S.array({ items: S.object({ properties: {
-    descricao: S.string(), produto: S.string(), ingrediente: S.boolean(), quantidade_comprada: S.number(),
+    numero: S.number(), descricao: S.string(), produto: S.string(), ingrediente: S.boolean(), quantidade_comprada: S.number(),
     tamanho: S.number(), unidade: S.enumString({ enum: ['g', 'kg', 'ml', 'L', 'un'] }), preco_embalagem: S.number(), total_item: S.number()
   } }) })
 } });
@@ -90,11 +90,11 @@ const MODELOS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
 export async function lerNota(imagens, produtos = []) {
   if (!CHAVE_RECAPTCHA) throw new Error('Falta a chave do reCAPTCHA no arquivo firebase.js (passo 4 do LEIA-ME).');
-  const pedido = `Você lê cupons e notas fiscais de mercados brasileiros. As imagens são partes de UMA mesma nota, em ordem; não repita itens da sobreposição.
+  const pedido = `Você lê cupons e notas fiscais de mercados brasileiros. As imagens são fotos de UMA mesma nota: podem estar em qualquer ordem, repetir trechos, se sobrepor ou ter cortes diferentes. Junte tudo como uma única nota, na ordem impressa, listando cada linha da nota UMA só vez. Dois itens iguais só devem aparecer duas vezes se a nota tiver mesmo duas linhas (números de item diferentes).
 Se não for nota ou cupom de compra, responda eh_nota=false e itens vazio. Nunca invente: se algo estiver ilegível, use "" ou 0.
 mercado: nome do estabelecimento como impresso. cnpj: só dígitos. data: data da compra em AAAA-MM-DD. chave: chave de acesso de 44 dígitos, se houver. total: valor pago.
 Não extraia CPF nem nome do consumidor. Para cada item:
-descricao: texto como impresso. produto: nome curto e genérico em português (ex.: "Leite condensado", "Tomate"), sem marca nem tamanho; se corresponder a um nome desta lista, use exatamente o da lista: ${JSON.stringify(produtos.slice(0, 400))}.
+numero: número do item impresso no começo da linha (001, 002...); 0 se não houver ou não der para ler. Nunca numere por conta própria. descricao: texto como impresso. produto: nome curto e genérico em português (ex.: "Leite condensado", "Tomate"), sem marca nem tamanho; se corresponder a um nome desta lista, use exatamente o da lista: ${JSON.stringify(produtos.slice(0, 400))}.
 ingrediente: true se serve para receita de confeitaria ou cozinha, ou é embalagem de doces.
 Vendido por peso: tamanho=1, unidade="kg", preco_embalagem=preço do kg, quantidade_comprada=peso.
 Vendido por unidade: tamanho e unidade = conteúdo da embalagem escrito na descrição (395G -> 395 e "g"); se não houver, 1 e "un". preco_embalagem=preço de uma embalagem já com desconto. quantidade_comprada=número de embalagens.
@@ -110,6 +110,13 @@ total_item: valor pago pelo item.`;
   throw falha;
 }
 
+// garantia extra: mesma linha (número e valor) vinda de duas fotos entra uma vez só
+export function organizar(itens) {
+  const vistos = new Set();
+  const unicos = itens.filter(i => { if (!(i.numero > 0)) return true; const k = i.numero + '|' + i.total_item; return !vistos.has(k) && vistos.add(k); });
+  return unicos.every(i => i.numero > 0) ? unicos.sort((a, b) => a.numero - b.numero) : unicos;
+}
+
 // transforma a leitura em nota pendente
 export function montarNota(r, id) {
   const n = v => (Number.isFinite(+v) && +v > 0 ? +v : 0);
@@ -117,7 +124,7 @@ export function montarNota(r, id) {
     id, status: 'pendente', criada: Date.now(),
     market: String(r.mercado || '').slice(0, 60), cnpj: String(r.cnpj || '').replace(/\D/g, ''), chave: String(r.chave || '').replace(/\D/g, ''),
     date: /^\d{4}-\d{2}-\d{2}$/.test(r.data) ? r.data : '', total: n(r.total),
-    items: (r.itens || []).slice(0, 200).map(i => ({
+    items: organizar(r.itens || []).slice(0, 200).map(i => ({
       desc: String(i.descricao || '').slice(0, 80), name: String(i.produto || i.descricao || '').slice(0, 60), use: i.ingrediente !== false,
       count: n(i.quantidade_comprada) || 1, qty: n(i.tamanho) || 1, unit: ['g', 'kg', 'ml', 'L', 'un'].includes(i.unidade) ? i.unidade : 'un',
       price: n(i.preco_embalagem), total: n(i.total_item)

@@ -27,7 +27,15 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .aviso{position:absolute;left:14px;right:14px;bottom:14px;text-align:center;color:#fff;background:rgba(20,20,22,.78);border-radius:16px;padding:10px;font-size:13px}
 .lendo .mira::after{content:"";position:absolute;left:0;right:0;height:2px;background:#fff;box-shadow:0 0 22px 5px rgba(255,255,255,.7);animation:v 1.6s ease-in-out infinite alternate}
 @keyframes v{from{top:0}to{top:100%}}
-.acoes{display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:8px;align-items:center}
+.acoes{display:grid;grid-template-columns:1.6fr 1fr;gap:8px;align-items:center}
+.previa{position:absolute;inset:0;background:#151517;display:flex;flex-direction:column;gap:10px;padding:12px;color:#fff}
+.previa>img{flex:1;min-height:0;width:100%;object-fit:contain}
+.previa .btn{width:100%}
+.miniaturas{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}.miniaturas img{width:34px;height:44px;object-fit:cover;border-radius:7px;border:1px solid rgba(255,255,255,.35)}
+.previa p{text-align:center;font-size:13px}
+.anterior{position:absolute;top:0;left:0;right:0;height:16%;overflow:hidden;border-bottom:2px dashed #fff;opacity:.82;pointer-events:none}
+.anterior img{width:100%;height:100%;object-fit:cover;object-position:bottom}
+.anterior span{position:absolute;left:8px;bottom:6px;font-size:11px;color:#fff;background:rgba(20,20,22,.8);border-radius:99px;padding:2px 10px}
 .cartao{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid #e8e8e3;border-radius:24px;padding:18px}
 .lista{flex:1;min-height:0;overflow:auto}
 .li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f0f0ec}
@@ -38,11 +46,15 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 <body>
 <header><h1>Dessa's Cake Scan</h1><a class="btn sm" href="/" style="text-decoration:none">Sistema</a></header>
 <div class="centro" id="login"><h2>Leitor de notas</h2><p class="mut" id="msg">Conectando…</p><form id="fm" hidden><input name="email" type="email" placeholder="E-mail" autocomplete="username" required><input name="senha" type="password" placeholder="Senha" autocomplete="current-password" required><button class="btn p">Entrar</button><button type="button" class="btn" data-esqueci>Criar ou recuperar senha</button></form><button class="btn" id="entrar" hidden>Entrar com Google</button></div>
-<div class="visor" id="visor" hidden><video id="video" playsinline muted autoplay></video><div class="mira"></div><div class="aviso" id="aviso">Enquadre a nota e toque em Scan</div></div>
+<div class="visor" id="visor" hidden><video id="video" playsinline muted autoplay></video><div class="mira"></div>
+  <div class="anterior" id="anterior" hidden><img alt=""><span>Última foto</span></div>
+  <div class="aviso" id="aviso">Enquadre a nota e toque em Scan</div>
+  <div class="previa" id="previa" hidden><p id="titulo"></p><img id="foto" alt="Última parte capturada"><div class="miniaturas" id="minis"></div>
+    <button class="btn" id="outraParte">+ Adicionar outra parte</button><button class="btn p" id="concluir">Concluir e ler</button><button class="btn sm" id="refazer" style="background:none;color:#fff;border-color:#55555e">Refazer esta parte</button></div>
+</div>
 <div class="acoes" id="acoes" hidden>
-  <button class="btn sm" id="juntar" aria-pressed="false">Nota longa</button>
   <button class="btn p" id="scan">Scan</button>
-  <label class="btn sm">Galeria<input type="file" id="arquivo" accept="image/*" multiple hidden></label>
+  <label class="btn">Galeria<input type="file" id="arquivo" accept="image/*" multiple hidden></label>
 </div>
 <div class="cartao" id="resultado" hidden></div>
 <script type="module">
@@ -50,12 +62,13 @@ import * as F from './firebase.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v||0);
-let stream=null,longa=false,partes=[],produtos=[],ocupado=false;
+let stream=null,partes=[],produtos=[],ocupado=false;
+const MAXIMO=10;
 const aviso=t=>$('#aviso').textContent=t;
 const tela=q=>{$('#login').hidden=q!=='login';$('#visor').hidden=$('#acoes').hidden=q!=='camera';$('#resultado').hidden=q!=='resultado'};
 
 async function ligar(){
-  tela('camera');if(stream)return;
+  tela('camera');$('#acoes').hidden=!$('#previa').hidden;if(stream)return;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:2560}}});
     $('#video').srcObject=stream;aviso('Enquadre a nota e toque em Scan')}
   catch(e){aviso('Não consegui abrir a câmera. Libere a permissão no navegador ou use a Galeria.')}
@@ -72,18 +85,42 @@ F.aoMudarUsuario(async u=>{
 });
 $('#entrar').onclick=()=>F.entrar().catch(e=>$('#msg').textContent='Não foi possível entrar ('+(e.code||e.message)+').');
 
+// a foto guardada precisa caber em um documento do Firestore (1 MB)
+async function paraGuardar(partes){
+  let fotos=partes.map(p=>p.pequena);
+  for(const [lado,q] of [[1100,.45],[900,.4],[750,.35],[600,.3]]){
+    if(fotos.join('').length<950000)break;
+    fotos=[];for(const p of partes){const i=new Image();i.src=p.grande;await i.decode();fotos.push(F.reduzir(i,lado,q))}
+  }
+  return fotos.join('').length<1000000?fotos:[];
+}
+// mostra a câmera (com o fim da parte anterior) ou a conferência das partes
+function etapa(q){
+  const previa=q==='previa';$('#previa').hidden=!previa;$('#acoes').hidden=previa;
+  $('#anterior').hidden=previa||!partes.length;
+  if(partes.length)$('#anterior img').src=partes.at(-1).pequena;
+  if(!previa)return aviso(partes.length?`Parte ${partes.length+1}: fotografe o que falta e toque em Scan. Pode repetir trechos`:'Enquadre a nota e toque em Scan');
+  $('#titulo').textContent=partes.length===1?'1 parte capturada':`${partes.length} partes capturadas`;
+  $('#foto').src=partes.at(-1).grande;
+  $('#minis').innerHTML=partes.length>1?partes.map((p,i)=>`<img src="${p.pequena}" alt="Parte ${i+1}">`).join(''):'';
+  $('#outraParte').hidden=partes.length>=MAXIMO;
+}
 async function ler(){
-  ocupado=true;$('#visor').classList.add('lendo');$('#scan').disabled=true;aviso('Lendo a nota…');
+  if(ocupado||!partes.length)return;
+  ocupado=true;etapa('camera');$('#anterior').hidden=true;$('#visor').classList.add('lendo');$('#scan').disabled=true;$('#acoes').hidden=true;aviso('Lendo a nota…');
+  let erro='';
   try{
     const r=await F.lerNota(partes.map(p=>p.grande),produtos);
-    if(!r.eh_nota||!r.itens?.length){aviso('Isso não parece uma nota fiscal. Aproxime e tente de novo.')}
+    if(!r.eh_nota||!r.itens?.length)erro='Isso não parece uma nota fiscal. Refaça a foto.';
     else{const id=F.novoId(),n=F.montarNota(r,id);
-      // sem await: com internet fraca o Firestore envia assim que puder
+      // sem await na gravação: com internet fraca o Firestore envia assim que puder
       F.gravarNota(n).catch(()=>alert('A nota não foi salva. Verifique o acesso.'));
-      F.gravarFoto(id,partes.map(p=>p.pequena)).catch(()=>{});
+      paraGuardar(partes).then(f=>f.length&&F.gravarFoto(id,f)).catch(()=>{});
+      partes=[];
       mostrar(n)}
-  }catch(e){aviso('Falha na leitura: '+String(e.message||e).slice(0,160))}
-  partes=[];longa=false;marcar();ocupado=false;$('#visor').classList.remove('lendo');$('#scan').disabled=false;
+  }catch(e){erro='Falha na leitura: '+String(e.message||e).slice(0,160)}
+  ocupado=false;$('#visor').classList.remove('lendo');$('#scan').disabled=false;
+  if(erro){etapa('previa');$('#titulo').textContent=erro} // as fotos continuam guardadas para tentar de novo
 }
 function mostrar(n){
   desligar();tela('resultado');
@@ -91,16 +128,17 @@ function mostrar(n){
   <div class="lista">${n.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.desc)}</span></span><b>${money(i.total)}</b></div>`).join('')}</div>
   <p class="mut">Salva em "A conferir". Corrija e lance pelo sistema.</p>
   <button class="btn p" id="outra">Escanear outra</button><button class="btn" id="descartar">Descartar esta</button>`;
-  $('#outra').onclick=ligar;
-  $('#descartar').onclick=()=>{if(confirm('Descartar esta nota?')){F.apagarNota(n.id).catch(()=>{});ligar()}};
+  const nova=()=>{partes=[];etapa('camera');ligar()};
+  $('#outra').onclick=nova;
+  $('#descartar').onclick=()=>{if(confirm('Descartar esta nota?')){F.apagarNota(n.id).catch(()=>{});nova()}};
 }
-const guardar=img=>partes.push({grande:F.reduzir(img,2200,.85),pequena:F.reduzir(img,1300,.55)});
-function marcar(){$('#juntar').classList.toggle('p',longa);$('#juntar').setAttribute('aria-pressed',longa);$('#juntar').textContent=longa&&partes.length?`Ler (${partes.length})`:'Nota longa'}
-$('#juntar').onclick=()=>{if(ocupado)return;if(longa&&partes.length)return ler();longa=!longa;partes=[];marcar();aviso(longa?'Fotografe de cima para baixo, com Scan. Depois toque em Ler.':'Enquadre a nota e toque em Scan')};
-$('#scan').onclick=()=>{const v=$('#video');if(ocupado||!v.videoWidth)return;guardar(v);
-  if(!longa)return ler();marcar();aviso(`Parte ${partes.length} capturada. Desça e toque em Scan, ou em Ler.`);if(partes.length>=4)ler()};
-$('#arquivo').onchange=async e=>{const l=[...e.target.files].slice(0,4);e.target.value='';if(!l.length||ocupado)return;partes=[];
-  try{for(const a of l)guardar(await F.abrirArquivo(a));ler()}catch(err){aviso('Não consegui abrir essa imagem.')}};
+const guardar=img=>partes.push({grande:F.reduzir(img,2200,.85),pequena:F.reduzir(img,1100,.5)});
+$('#scan').onclick=()=>{const v=$('#video');if(ocupado||!v.videoWidth||partes.length>=MAXIMO)return;guardar(v);etapa('previa')};
+$('#outraParte').onclick=()=>etapa('camera');
+$('#refazer').onclick=()=>{partes.pop();etapa('camera')};
+$('#concluir').onclick=ler;
+$('#arquivo').onchange=async e=>{const l=[...e.target.files].slice(0,MAXIMO-partes.length);e.target.value='';if(!l.length||ocupado)return;
+  try{for(const a of l)guardar(await F.abrirArquivo(a));etapa('previa')}catch(err){aviso('Não consegui abrir essa imagem.')}};
 </script>
 </body>
 </html>
