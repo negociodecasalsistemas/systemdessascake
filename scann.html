@@ -27,15 +27,20 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .aviso{position:absolute;left:14px;right:14px;bottom:14px;text-align:center;color:#fff;background:rgba(20,20,22,.78);border-radius:16px;padding:10px;font-size:13px}
 .lendo .mira::after{content:"";position:absolute;left:0;right:0;height:2px;background:#fff;box-shadow:0 0 22px 5px rgba(255,255,255,.7);animation:v 1.6s ease-in-out infinite alternate}
 @keyframes v{from{top:0}to{top:100%}}
-.acoes{display:grid;grid-template-columns:1.6fr 1fr;gap:8px;align-items:center}
-.previa{position:absolute;inset:0;background:#151517;display:flex;flex-direction:column;gap:10px;padding:12px;color:#fff}
-.previa>img{flex:1;min-height:0;width:100%;object-fit:contain}
-.previa .btn{width:100%}
-.miniaturas{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}.miniaturas img{width:34px;height:44px;object-fit:cover;border-radius:7px;border:1px solid rgba(255,255,255,.35)}
-.previa p{text-align:center;font-size:13px}
-.anterior{position:absolute;top:0;left:0;right:0;height:16%;overflow:hidden;border-bottom:2px dashed #fff;opacity:.82;pointer-events:none}
-.anterior img{width:100%;height:100%;object-fit:cover;object-position:bottom}
-.anterior span{position:absolute;left:8px;bottom:6px;font-size:11px;color:#fff;background:rgba(20,20,22,.8);border-radius:99px;padding:2px 10px}
+.acoes{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:8px;align-items:center}
+.acoes .btn{padding-left:8px;padding-right:8px}
+#scan{padding-top:18px;padding-bottom:18px;font-size:18px;transition:transform .09s,box-shadow .09s;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#scan:active,#scan.afunda{transform:translateY(4px) scale(.94);box-shadow:inset 0 5px 14px rgba(0,0,0,.7)}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.flash.pisca{animation:pisca .38s ease-out}
+@keyframes pisca{0%{opacity:.95}100%{opacity:0}}
+.topo{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px}
+.topo>*{color:#fff;background:rgba(20,20,22,.8);border:0;border-radius:99px;padding:7px 14px;font:600 13px 'Inter Tight',sans-serif}
+.miniaturas{position:absolute;left:10px;right:10px;bottom:74px;display:flex;gap:6px;overflow:hidden;justify-content:flex-end;pointer-events:none}
+.miniaturas figure{flex:none;position:relative}.miniaturas img{width:40px;height:54px;object-fit:cover;border-radius:8px;border:2px solid #fff;display:block}
+.miniaturas b{position:absolute;right:-2px;bottom:-4px;font-size:11px;background:#fff;color:#151517;border-radius:99px;min-width:18px;text-align:center}
+.miniaturas figure:last-child{animation:entra .3s ease-out}
+@keyframes entra{from{transform:translateY(-120px) scale(3);opacity:.4}to{transform:none;opacity:1}}
 .cartao{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid #e8e8e3;border-radius:24px;padding:18px}
 .lista{flex:1;min-height:0;overflow:auto}
 .li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f0f0ec}
@@ -47,14 +52,15 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 <header><h1>Dessa's Cake Scan</h1><a class="btn sm" href="/" style="text-decoration:none">Sistema</a></header>
 <div class="centro" id="login"><h2>Leitor de notas</h2><p class="mut" id="msg">Conectando…</p><form id="fm" hidden><input name="email" type="email" placeholder="E-mail" autocomplete="username" required><input name="senha" type="password" placeholder="Senha" autocomplete="current-password" required><button class="btn p">Entrar</button><button type="button" class="btn" data-esqueci>Criar ou recuperar senha</button></form><button class="btn" id="entrar" hidden>Entrar com Google</button></div>
 <div class="visor" id="visor" hidden><video id="video" playsinline muted autoplay></video><div class="mira"></div>
-  <div class="anterior" id="anterior" hidden><img alt=""><span>Última foto</span></div>
+  <div class="flash" id="flash"></div>
+  <div class="topo" id="topo" hidden><span id="conta" role="status"></span><button id="apagar">Apagar última</button></div>
+  <div class="miniaturas" id="minis"></div>
   <div class="aviso" id="aviso">Enquadre a nota e toque em Scan</div>
-  <div class="previa" id="previa" hidden><p id="titulo"></p><img id="foto" alt="Última parte capturada"><div class="miniaturas" id="minis"></div>
-    <button class="btn" id="outraParte">+ Adicionar outra parte</button><button class="btn p" id="concluir">Concluir e ler</button><button class="btn sm" id="refazer" style="background:none;color:#fff;border-color:#55555e">Refazer esta parte</button></div>
 </div>
 <div class="acoes" id="acoes" hidden>
-  <button class="btn p" id="scan">Scan</button>
   <label class="btn">Galeria<input type="file" id="arquivo" accept="image/*" multiple hidden></label>
+  <button class="btn p" id="scan">Scan</button>
+  <button class="btn" id="concluir" disabled>Concluir</button>
 </div>
 <div class="cartao" id="resultado" hidden></div>
 <script type="module">
@@ -68,9 +74,9 @@ const aviso=t=>$('#aviso').textContent=t;
 const tela=q=>{$('#login').hidden=q!=='login';$('#visor').hidden=$('#acoes').hidden=q!=='camera';$('#resultado').hidden=q!=='resultado'};
 
 async function ligar(){
-  tela('camera');$('#acoes').hidden=!$('#previa').hidden;if(stream)return;
+  tela('camera');if(stream)return;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:2560}}});
-    $('#video').srcObject=stream;aviso('Enquadre a nota e toque em Scan')}
+    $('#video').srcObject=stream;atualizar()}
   catch(e){aviso('Não consegui abrir a câmera. Libere a permissão no navegador ou use a Galeria.')}
 }
 function desligar(){stream?.getTracks().forEach(t=>t.stop());stream=null}
@@ -94,20 +100,28 @@ async function paraGuardar(partes){
   }
   return fotos.join('').length<1000000?fotos:[];
 }
-// mostra a câmera (com o fim da parte anterior) ou a conferência das partes
-function etapa(q){
-  const previa=q==='previa';$('#previa').hidden=!previa;$('#acoes').hidden=previa;
-  $('#anterior').hidden=previa||!partes.length;
-  if(partes.length)$('#anterior img').src=partes.at(-1).pequena;
-  if(!previa)return aviso(partes.length?`Parte ${partes.length+1}: fotografe o que falta e toque em Scan. Pode repetir trechos`:'Enquadre a nota e toque em Scan');
-  $('#titulo').textContent=partes.length===1?'1 parte capturada':`${partes.length} partes capturadas`;
-  $('#foto').src=partes.at(-1).grande;
-  $('#minis').innerHTML=partes.length>1?partes.map((p,i)=>`<img src="${p.pequena}" alt="Parte ${i+1}">`).join(''):'';
-  $('#outraParte').hidden=partes.length>=MAXIMO;
+// contador, miniaturas e botões acompanham as fotos tiradas
+function atualizar(texto){
+  const n=partes.length;
+  $('#topo').hidden=!n;$('#conta').textContent=n===1?'1 foto':n+' fotos';
+  $('#minis').innerHTML=partes.map((p,i)=>`<figure><img src="${p.pequena}" alt="Foto ${i+1}"><b>${i+1}</b></figure>`).join('');
+  $('#concluir').disabled=!n;$('#concluir').textContent=n?`Concluir (${n})`:'Concluir';$('#concluir').classList.toggle('p',!!n);
+  aviso(texto||(n?n>=MAXIMO?'Limite de fotos. Toque em Concluir.':`Foto ${n} salva ✓ Tire outra ou toque em Concluir`:'Enquadre a nota e toque em Scan'));
+}
+// clique de câmera + vibração + clarão
+let audio;
+function clique(){
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
+    const dur=.05,buf=audio.createBuffer(1,audio.sampleRate*dur,audio.sampleRate),d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);
+    for(const quando of [0,.08]){const f=audio.createBufferSource();f.buffer=buf;f.connect(audio.destination);f.start(audio.currentTime+quando)}
+  }catch(e){}
+  navigator.vibrate?.(60);
+  for(const [el,c,t] of [[$('#flash'),'pisca',400],[$('#scan'),'afunda',140]]){el.classList.remove(c);void el.offsetWidth;el.classList.add(c);setTimeout(()=>el.classList.remove(c),t)}
 }
 async function ler(){
   if(ocupado||!partes.length)return;
-  ocupado=true;etapa('camera');$('#anterior').hidden=true;$('#visor').classList.add('lendo');$('#scan').disabled=true;$('#acoes').hidden=true;aviso('Lendo a nota…');
+  ocupado=true;$('#visor').classList.add('lendo');$('#acoes').hidden=$('#topo').hidden=true;$('#minis').innerHTML='';aviso('Lendo a nota…');
   let erro='';
   try{
     const r=await F.lerNota(partes.map(p=>p.grande),produtos);
@@ -119,8 +133,8 @@ async function ler(){
       partes=[];
       mostrar(n)}
   }catch(e){erro='Falha na leitura: '+String(e.message||e).slice(0,160)}
-  ocupado=false;$('#visor').classList.remove('lendo');$('#scan').disabled=false;
-  if(erro){etapa('previa');$('#titulo').textContent=erro} // as fotos continuam guardadas para tentar de novo
+  ocupado=false;$('#visor').classList.remove('lendo');
+  if(erro){$('#acoes').hidden=false;atualizar(erro)} // as fotos continuam guardadas para tentar de novo
 }
 function mostrar(n){
   desligar();tela('resultado');
@@ -128,17 +142,16 @@ function mostrar(n){
   <div class="lista">${n.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.desc)}</span></span><b>${money(i.total)}</b></div>`).join('')}</div>
   <p class="mut">Salva em "A conferir". Corrija e lance pelo sistema.</p>
   <button class="btn p" id="outra">Escanear outra</button><button class="btn" id="descartar">Descartar esta</button>`;
-  const nova=()=>{partes=[];etapa('camera');ligar()};
+  const nova=()=>{partes=[];ligar();atualizar()};
   $('#outra').onclick=nova;
   $('#descartar').onclick=()=>{if(confirm('Descartar esta nota?')){F.apagarNota(n.id).catch(()=>{});nova()}};
 }
 const guardar=img=>partes.push({grande:F.reduzir(img,2200,.85),pequena:F.reduzir(img,1100,.5)});
-$('#scan').onclick=()=>{const v=$('#video');if(ocupado||!v.videoWidth||partes.length>=MAXIMO)return;guardar(v);etapa('previa')};
-$('#outraParte').onclick=()=>etapa('camera');
-$('#refazer').onclick=()=>{partes.pop();etapa('camera')};
+$('#scan').onclick=()=>{const v=$('#video');if(ocupado||!v.videoWidth)return;if(partes.length>=MAXIMO)return atualizar();guardar(v);clique();atualizar()};
+$('#apagar').onclick=()=>{partes.pop();atualizar()};
 $('#concluir').onclick=ler;
 $('#arquivo').onchange=async e=>{const l=[...e.target.files].slice(0,MAXIMO-partes.length);e.target.value='';if(!l.length||ocupado)return;
-  try{for(const a of l)guardar(await F.abrirArquivo(a));etapa('previa')}catch(err){aviso('Não consegui abrir essa imagem.')}};
+  try{for(const a of l)guardar(await F.abrirArquivo(a));atualizar()}catch(err){aviso('Não consegui abrir essa imagem.')}};
 </script>
 </body>
 </html>
