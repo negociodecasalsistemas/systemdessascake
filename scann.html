@@ -31,6 +31,10 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .acoes .btn{padding-left:8px;padding-right:8px}
 #scan{padding-top:18px;padding-bottom:18px;font-size:18px;transition:transform .09s,box-shadow .09s;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #scan:active,#scan.afunda{transform:translateY(4px) scale(.94);box-shadow:inset 0 5px 14px rgba(0,0,0,.7)}
+.progresso{position:absolute;left:14px;right:14px;bottom:14px;background:rgba(20,20,22,.9);color:#fff;border-radius:18px;padding:14px;display:grid;gap:10px;font-size:13px;text-align:center}
+.trilho{height:8px;border-radius:9px;background:rgba(255,255,255,.18);overflow:hidden}
+#barra{height:100%;width:0;border-radius:9px;background:#fff;box-shadow:0 0 14px #fff;transition:width .6s}
+#cancelar{justify-self:center;background:none;color:#fff;border-color:#66666f}
 .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 .flash.pisca{animation:pisca .38s ease-out}
 @keyframes pisca{0%{opacity:.95}100%{opacity:0}}
@@ -53,6 +57,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 <div class="centro" id="login"><h2>Leitor de notas</h2><p class="mut" id="msg">Conectando…</p><form id="fm" hidden><input name="email" type="email" placeholder="E-mail" autocomplete="username" required><input name="senha" type="password" placeholder="Senha" autocomplete="current-password" required><button class="btn p">Entrar</button><button type="button" class="btn" data-esqueci>Criar ou recuperar senha</button></form><button class="btn" id="entrar" hidden>Entrar com Google</button></div>
 <div class="visor" id="visor" hidden><video id="video" playsinline muted autoplay></video><div class="mira"></div>
   <div class="flash" id="flash"></div>
+  <div class="progresso" id="progresso" hidden><div class="trilho"><div id="barra" role="progressbar" aria-label="Leitura da nota"></div></div><span id="etapa" role="status"></span><button class="btn sm" id="cancelar">Cancelar</button></div>
   <div class="topo" id="topo" hidden><span id="conta" role="status"></span><button id="apagar">Apagar última</button></div>
   <div class="miniaturas" id="minis"></div>
   <div class="aviso" id="aviso">Enquadre a nota e toque em Scan</div>
@@ -121,10 +126,15 @@ function clique(){
 }
 async function ler(){
   if(ocupado||!partes.length)return;
-  ocupado=true;$('#visor').classList.add('lendo');$('#acoes').hidden=$('#topo').hidden=true;$('#minis').innerHTML='';aviso('Lendo a nota…');
+  ocupado=true;$('#visor').classList.add('lendo');$('#acoes').hidden=$('#topo').hidden=true;$('#minis').innerHTML='';$('#aviso').hidden=true;$('#progresso').hidden=false;
+  const corte=new AbortController(),inicio=Date.now();let pct=5,texto='Preparando as fotos…';
+  const pintar=()=>{$('#barra').style.width=pct+'%';$('#etapa').textContent=`${texto} · ${Math.round((Date.now()-inicio)/1000)}s`};
+  const relogio=setInterval(pintar,500);pintar();
+  $('#cancelar').onclick=()=>corte.abort();
   let erro='';
   try{
-    const r=await F.lerNota(partes.map(p=>p.grande),produtos);
+    const cancelado=new Promise((_,falha)=>corte.signal.addEventListener('abort',()=>falha(new Error('Leitura cancelada.'))));
+    const r=await Promise.race([cancelado,F.lerNota(partes.map(p=>p.grande),produtos,(v,t)=>{pct=v;texto=t;pintar()},corte.signal)]);
     if(!r.eh_nota||!r.itens?.length)erro='Isso não parece uma nota fiscal. Refaça a foto.';
     else{const id=F.novoId(),n=F.montarNota(r,id);
       // sem await na gravação: com internet fraca o Firestore envia assim que puder
@@ -132,7 +142,8 @@ async function ler(){
       paraGuardar(partes).then(f=>f.length&&F.gravarFoto(id,f)).catch(()=>{});
       partes=[];
       mostrar(n)}
-  }catch(e){erro='Falha na leitura: '+String(e.message||e).slice(0,160)}
+  }catch(e){erro='Falha na leitura: '+String(e.message||e).slice(0,220)}
+  clearInterval(relogio);$('#progresso').hidden=true;$('#aviso').hidden=false;
   ocupado=false;$('#visor').classList.remove('lendo');
   if(erro){$('#acoes').hidden=false;atualizar(erro)} // as fotos continuam guardadas para tentar de novo
 }
@@ -146,7 +157,7 @@ function mostrar(n){
   $('#outra').onclick=nova;
   $('#descartar').onclick=()=>{if(confirm('Descartar esta nota?')){F.apagarNota(n.id).catch(()=>{});nova()}};
 }
-const guardar=img=>partes.push({grande:F.reduzir(img,2200,.85),pequena:F.reduzir(img,1100,.5)});
+const guardar=img=>partes.push({grande:F.reduzir(img,1800,.8),pequena:F.reduzir(img,1100,.5)});
 $('#scan').onclick=()=>{const v=$('#video');if(ocupado||!v.videoWidth)return;if(partes.length>=MAXIMO)return atualizar();guardar(v);clique();atualizar()};
 $('#apagar').onclick=()=>{partes.pop();atualizar()};
 $('#concluir').onclick=ler;

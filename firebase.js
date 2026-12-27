@@ -1,6 +1,6 @@
 // Conexão compartilhada pelo sistema (index.html) e pelo leitor (scan.html)
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js';
@@ -18,7 +18,7 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-if (CHAVE_RECAPTCHA) initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(CHAVE_RECAPTCHA), isTokenAutoRefreshEnabled: true });
+const appCheck = CHAVE_RECAPTCHA && initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(CHAVE_RECAPTCHA), isTokenAutoRefreshEnabled: true });
 const auth = getAuth(app);
 const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const ai = getAI(app, { backend: new GoogleAIBackend() });
@@ -88,7 +88,14 @@ const esquema = S.object({ properties: {
 
 const MODELOS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
-export async function lerNota(imagens, produtos = []) {
+// nenhuma espera fica sem limite
+const comLimite = (promessa, segundos, mensagem) => new Promise((ok, erro) => {
+  const t = setTimeout(() => erro(new Error(mensagem)), segundos * 1000);
+  promessa.then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); erro(e); });
+});
+
+// aoAndar(porcentagem, texto) informa a etapa; sinal permite cancelar
+export async function lerNota(imagens, produtos = [], aoAndar = () => {}, sinal) {
   if (!CHAVE_RECAPTCHA) throw new Error('Falta a chave do reCAPTCHA no arquivo firebase.js (passo 4 do LEIA-ME).');
   const pedido = `Você lê cupons e notas fiscais de mercados brasileiros. As imagens são fotos de UMA mesma nota: podem estar em qualquer ordem, repetir trechos, se sobrepor ou ter cortes diferentes. Junte tudo como uma única nota, na ordem impressa, listando cada linha da nota UMA só vez. Dois itens iguais só devem aparecer duas vezes se a nota tiver mesmo duas linhas (números de item diferentes).
 Se não for nota ou cupom de compra, responda eh_nota=false e itens vazio. Nunca invente: se algo estiver ilegível, use "" ou 0.
@@ -100,14 +107,36 @@ Vendido por peso: tamanho=1, unidade="kg", preco_embalagem=preço do kg, quantid
 Vendido por unidade: tamanho e unidade = conteúdo da embalagem escrito na descrição (395G -> 395 e "g"); se não houver, 1 e "un". preco_embalagem=preço de uma embalagem já com desconto. quantidade_comprada=número de embalagens.
 total_item: valor pago pelo item.`;
   const partes = [pedido, ...imagens.map(u => ({ inlineData: { mimeType: 'image/jpeg', data: u.split(',')[1] } }))];
+  aoAndar(10, 'Verificando a segurança…');
+  try { await comLimite(getToken(appCheck), 25, 'sem resposta'); }
+  catch (e) { throw new Error('O App Check falhou. Confira a chave reCAPTCHA registrada no Firebase e o domínio dela. (' + (e.code || e.message) + ')'); }
   let falha;
-  for (const model of MODELOS) {
+  for (const [n, model] of MODELOS.entries()) {
+    if (sinal?.aborted) break;
+    const corte = new AbortController(), cancelar = () => corte.abort();
+    sinal?.addEventListener('abort', cancelar);
     try {
-      const m = getGenerativeModel(ai, { model, generationConfig: { responseMimeType: 'application/json', responseSchema: esquema, temperature: 0 } });
-      return JSON.parse((await m.generateContent(partes)).response.text());
-    } catch (e) { falha = e; }
+      aoAndar(25, n ? 'Tentando um segundo modelo…' : 'Enviando as fotos para a IA…');
+      const m = getGenerativeModel(ai, { model, generationConfig: { responseMimeType: 'application/json', responseSchema: esquema, thinkingConfig: { thinkingLevel: 'LOW' } } });
+      const demora = 'A IA não respondeu a tempo. Verifique a internet e tente de novo.';
+      const { stream, response } = await comLimite(m.generateContentStream(partes, { signal: corte.signal }), 90, demora);
+      response.catch(() => {});
+      let texto = '';
+      const leitor = stream[Symbol.asyncIterator]();
+      for (;;) {
+        const { value, done } = await comLimite(leitor.next(), 60, demora);
+        if (done) break;
+        texto += value.text();
+        const itens = (texto.match(/"descricao"/g) || []).length;
+        aoAndar(Math.min(95, 45 + itens * 2), itens ? `Lendo os itens: ${itens} encontrado(s)` : 'Lendo a nota…');
+      }
+      const r = JSON.parse(texto);
+      aoAndar(100, 'Pronto');
+      return r;
+    } catch (e) { falha = e; corte.abort(); }
+    finally { sinal?.removeEventListener('abort', cancelar); }
   }
-  throw falha;
+  throw sinal?.aborted ? new Error('Leitura cancelada.') : falha;
 }
 
 // garantia extra: mesma linha (número e valor) vinda de duas fotos entra uma vez só
