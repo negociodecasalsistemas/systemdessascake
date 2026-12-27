@@ -116,9 +116,9 @@ total_item: valor pago pelo item.`;
     const corte = new AbortController(), cancelar = () => corte.abort();
     sinal?.addEventListener('abort', cancelar);
     try {
-      aoAndar(25, n ? 'Tentando um segundo modelo…' : 'Enviando as fotos para a IA…');
+      aoAndar(25, n ? 'Tentando de novo…' : 'Escaneando fotos…');
       const m = getGenerativeModel(ai, { model, generationConfig: { responseMimeType: 'application/json', responseSchema: esquema, thinkingConfig: { thinkingLevel: 'LOW' } } });
-      const demora = 'A IA não respondeu a tempo. Verifique a internet e tente de novo.';
+      const demora = 'O escaneamento demorou demais. Verifique a internet e tente de novo.';
       const { stream, response } = await comLimite(m.generateContentStream(partes, { signal: corte.signal }), 90, demora);
       response.catch(() => {});
       let texto = '';
