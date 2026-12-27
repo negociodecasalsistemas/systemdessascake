@@ -6,7 +6,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js';
 
 // >>> COLE AQUI a chave do site do reCAPTCHA Enterprise (passo 4 do LEIA-ME) <<<
-export const CHAVE_RECAPTCHA = '';
+export const CHAVE_RECAPTCHA = '6Lc0-FEuAAAAALUZfBooXiaQ4g9kcVYQzwSjca65';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyAN4PkL3QCnguN6dE2RdqKLiL7Bh0D-ZR8',
