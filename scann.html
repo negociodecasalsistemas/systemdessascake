@@ -49,18 +49,20 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .lista{flex:1;min-height:0;overflow:auto}
 .li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f0f0ec}
 .centro{margin:auto;text-align:center;display:grid;gap:14px;max-width:320px}
+dialog{margin:auto;border:0;border-radius:24px;padding:22px;width:min(340px,90vw);text-align:center}dialog::backdrop{background:rgba(20,20,24,.55)}dialog form{display:grid;gap:12px}
+.btn.verde,.btn.vermelho{color:#fff;border:0;font-size:18px;padding:18px}.verde{background:#15803d}.vermelho{background:#c81e32}
 #fm{display:grid;gap:8px;width:100%}#fm[hidden]{display:none}#fm input{font:16px 'Inter Tight',sans-serif;padding:12px 14px;border:1px solid #e2e2dc;border-radius:14px}
 </style>
 </head>
 <body>
 <header><h1>Dessa's Cake Scan</h1><a class="btn sm" href="/" style="text-decoration:none">Sistema</a></header>
-<div class="centro" id="login"><h2>Leitor de notas</h2><p class="mut" id="msg">Conectando…</p><form id="fm" hidden><input name="email" type="email" placeholder="E-mail" autocomplete="username" required><input name="senha" type="password" placeholder="Senha" autocomplete="current-password" required><button class="btn p">Entrar</button><button type="button" class="btn" data-esqueci>Criar ou recuperar senha</button></form><button class="btn" id="entrar" hidden>Entrar com Google</button></div>
+<div class="centro" id="login"><h2>Leitor de notas e receitas</h2><p class="mut" id="msg">Conectando…</p><form id="fm" hidden><input name="email" type="email" placeholder="E-mail" autocomplete="username" required><input name="senha" type="password" placeholder="Senha" autocomplete="current-password" required><button class="btn p">Entrar</button><button type="button" class="btn" data-esqueci>Criar ou recuperar senha</button></form><button class="btn" id="entrar" hidden>Entrar com Google</button></div>
 <div class="visor" id="visor" hidden><video id="video" playsinline muted autoplay></video><div class="mira"></div>
   <div class="flash" id="flash"></div>
-  <div class="progresso" id="progresso" hidden><div class="trilho"><div id="barra" role="progressbar" aria-label="Leitura da nota"></div></div><span id="etapa" role="status"></span><button class="btn sm" id="cancelar">Cancelar</button></div>
+  <div class="progresso" id="progresso" hidden><div class="trilho"><div id="barra" role="progressbar" aria-label="Leitura das fotos"></div></div><span id="etapa" role="status"></span><button class="btn sm" id="cancelar">Cancelar</button></div>
   <div class="topo" id="topo" hidden><span id="conta" role="status"></span><button id="apagar">Apagar última</button></div>
   <div class="miniaturas" id="minis"></div>
-  <div class="aviso" id="aviso">Enquadre a nota e toque em Scan</div>
+  <div class="aviso" id="aviso">Enquadre a nota ou receita e toque em Scan</div>
 </div>
 <div class="acoes" id="acoes" hidden>
   <label class="btn">Galeria<input type="file" id="arquivo" accept="image/*" multiple hidden></label>
@@ -68,12 +70,14 @@ video{width:100%;height:100%;object-fit:cover;display:block}
   <button class="btn" id="concluir" disabled>Concluir</button>
 </div>
 <div class="cartao" id="resultado" hidden></div>
+<dialog id="tipo"><form method="dialog"><h2>O que você escaneou?</h2><button class="btn verde" value="nota">Notas</button><button class="btn vermelho" value="receita">Receitas</button><button class="btn" value="">Voltar</button></form></dialog>
 <script type="module">
 import * as F from './firebase.js';
+import * as R from './receitas.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v||0);
-let stream=null,partes=[],produtos=[],ocupado=false;
+let stream=null,partes=[],produtos=[],conhecidos=[],ocupado=false;
 const MAXIMO=10;
 const aviso=t=>$('#aviso').textContent=t;
 const tela=q=>{$('#login').hidden=q!=='login';$('#visor').hidden=$('#acoes').hidden=q!=='camera';$('#resultado').hidden=q!=='resultado'};
@@ -91,7 +95,8 @@ F.ligarLogin($('#fm'),m=>$('#msg').textContent=m);
 F.aoMudarUsuario(async u=>{
   if(!u){desligar();tela('login');$('#msg').textContent='Entre com o mesmo e-mail do sistema.';$('#entrar').hidden=$('#fm').hidden=false;return}
   $('#fm').hidden=$('#entrar').hidden=true;
-  try{produtos=(await F.lerParte('ings')||[]).map(i=>i.name);ligar()}
+  try{const ings=await F.lerParte('ings')||[];produtos=ings.map(i=>i.name);
+    conhecidos=ings.map(i=>({nome:i.name,medida:{g:'g',kg:'g',ml:'ml',L:'ml',un:'un'}[i.prices?.[0]?.unit]||{m:'g',v:'ml',u:'un'}[i.stock?.f]||''}));ligar()}
   catch(e){tela('login');$('#msg').textContent=e.code==='permission-denied'?'Este e-mail não tem acesso ao sistema.':'Sem conexão. Verifique a internet e recarregue.'}
 });
 $('#entrar').onclick=()=>F.entrar().catch(e=>$('#msg').textContent='Não foi possível entrar ('+(e.code||e.message)+').');
@@ -111,7 +116,7 @@ function atualizar(texto){
   $('#topo').hidden=!n;$('#conta').textContent=n===1?'1 foto':n+' fotos';
   $('#minis').innerHTML=partes.map((p,i)=>`<figure><img src="${p.pequena}" alt="Foto ${i+1}"><b>${i+1}</b></figure>`).join('');
   $('#concluir').disabled=!n;$('#concluir').textContent=n?`Concluir (${n})`:'Concluir';$('#concluir').classList.toggle('p',!!n);
-  aviso(texto||(n?n>=MAXIMO?'Limite de fotos. Toque em Concluir.':`Foto ${n} salva ✓ Tire outra ou toque em Concluir`:'Enquadre a nota e toque em Scan'));
+  aviso(texto||(n?n>=MAXIMO?'Limite de fotos. Toque em Concluir.':`Foto ${n} salva ✓ Tire outra ou toque em Concluir`:'Enquadre a nota ou receita e toque em Scan'));
 }
 // clique de câmera + vibração + clarão
 let audio;
@@ -124,17 +129,24 @@ function clique(){
   navigator.vibrate?.(60);
   for(const [el,c,t] of [[$('#flash'),'pisca',400],[$('#scan'),'afunda',140]]){el.classList.remove(c);void el.offsetWidth;el.classList.add(c);setTimeout(()=>el.classList.remove(c),t)}
 }
-async function ler(){
+async function ler(tipo){
   if(ocupado||!partes.length)return;
   ocupado=true;$('#visor').classList.add('lendo');$('#acoes').hidden=$('#topo').hidden=true;$('#minis').innerHTML='';$('#aviso').hidden=true;$('#progresso').hidden=false;
   const corte=new AbortController(),inicio=Date.now();let pct=5,texto='Preparando as fotos…';
-  const pintar=()=>{$('#barra').style.width=pct+'%';$('#etapa').textContent=`${texto} · ${Math.round((Date.now()-inicio)/1000)}s`};
+  const pintar=()=>{if(pct>=25&&pct<44)pct+=.4; // a barra segue andando enquanto espera
+    $('#barra').style.width=pct+'%';$('#etapa').textContent=`${texto} · ${Math.round((Date.now()-inicio)/1000)}s`};
   const relogio=setInterval(pintar,500);pintar();
   $('#cancelar').onclick=()=>corte.abort();
   let erro='';
   try{
     const cancelado=new Promise((_,falha)=>corte.signal.addEventListener('abort',()=>falha(new Error('Leitura cancelada.'))));
-    const r=await Promise.race([cancelado,F.lerNota(partes.map(p=>p.grande),produtos,(v,t)=>{pct=v;texto=t;pintar()},corte.signal)]);
+    const andar=(v,t)=>{pct=v;texto=t;pintar()};
+    if(tipo==='receita'){
+      const lista=R.montarReceitas(await Promise.race([cancelado,R.lerReceitas(partes.map(p=>p.grande),conhecidos,andar,corte.signal)]));
+      if(!lista.length)erro='Não encontrei uma receita nessas fotos. Refaça a foto.';
+      else{lista.forEach(x=>R.gravarLida(x).catch(()=>alert('A receita não foi salva. Verifique o acesso.')));partes=[];mostrarReceitas(lista)}
+    }else{
+    const r=await Promise.race([cancelado,F.lerNota(partes.map(p=>p.grande),produtos,andar,corte.signal)]);
     if(!r.eh_nota||!r.itens?.length)erro='Isso não parece uma nota fiscal. Refaça a foto.';
     else{const id=F.novoId(),n=F.montarNota(r,id);
       // sem await na gravação: com internet fraca o Firestore envia assim que puder
@@ -142,14 +154,23 @@ async function ler(){
       paraGuardar(partes).then(f=>f.length&&F.gravarFoto(id,f)).catch(()=>{});
       partes=[];
       mostrar(n)}
+    }
   }catch(e){erro='Falha na leitura: '+String(e.message||e).slice(0,220)}
   clearInterval(relogio);$('#progresso').hidden=true;$('#aviso').hidden=false;
   ocupado=false;$('#visor').classList.remove('lendo');
   if(erro){$('#acoes').hidden=false;atualizar(erro)} // as fotos continuam guardadas para tentar de novo
 }
+function mostrarReceitas(lista){
+  desligar();tela('resultado');
+  $('#resultado').innerHTML=`<div><h2 style="color:#c81e32">Receitas</h2><p class="mut">${lista.length} receita(s) lida(s)</p></div>
+  <div class="lista">${lista.map(r=>`<h2 style="margin-top:10px">${esc(r.name||'Sem nome')}</h2>`+r.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.raw)}</span></span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'—'}</b></div>`).join('')).join('')}</div>
+  <p class="mut">No sistema, abra Receitas para conferir, dar o nome e dizer quanto rende.</p>
+  <button class="btn p" id="outra">Escanear outra</button>`;
+  $('#outra').onclick=()=>{partes=[];ligar();atualizar()};
+}
 function mostrar(n){
   desligar();tela('resultado');
-  $('#resultado').innerHTML=`<div><h2>${esc(n.market||'Mercado não lido')}</h2><p class="mut">${n.date?n.date.split('-').reverse().join('/'):'data não lida'} · total ${money(n.total)}</p></div>
+  $('#resultado').innerHTML=`<div><h2 style="color:#15803d">Nota</h2><h2>${esc(n.market||'Mercado não lido')}</h2><p class="mut">${n.date?n.date.split('-').reverse().join('/'):'data não lida'} · total ${money(n.total)}</p></div>
   <div class="lista">${n.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.desc)}</span></span><b>${money(i.total)}</b></div>`).join('')}</div>
   <p class="mut">Salva em "A conferir". Corrija e lance pelo sistema.</p>
   <button class="btn p" id="outra">Escanear outra</button><button class="btn" id="descartar">Descartar esta</button>`;
@@ -157,10 +178,10 @@ function mostrar(n){
   $('#outra').onclick=nova;
   $('#descartar').onclick=()=>{if(confirm('Descartar esta nota?')){F.apagarNota(n.id).catch(()=>{});nova()}};
 }
-const guardar=img=>partes.push({grande:F.reduzir(img,1800,.8),pequena:F.reduzir(img,1100,.5)});
+const guardar=img=>partes.push({grande:F.reduzir(img,1600,.75),pequena:F.reduzir(img,1100,.5)});
 $('#scan').onclick=()=>{const v=$('#video');if(ocupado||!v.videoWidth)return;if(partes.length>=MAXIMO)return atualizar();guardar(v);clique();atualizar()};
 $('#apagar').onclick=()=>{partes.pop();atualizar()};
-$('#concluir').onclick=ler;
+$('#concluir').onclick=()=>{const d=$('#tipo');d.returnValue='';d.onclose=()=>d.returnValue&&ler(d.returnValue);d.showModal()};
 $('#arquivo').onchange=async e=>{const l=[...e.target.files].slice(0,MAXIMO-partes.length);e.target.value='';if(!l.length||ocupado)return;
   try{for(const a of l)guardar(await F.abrirArquivo(a));atualizar()}catch(err){aviso('Não consegui abrir essa imagem.')}};
 </script>
