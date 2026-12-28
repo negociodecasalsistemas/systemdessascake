@@ -77,7 +77,7 @@ import * as R from './receitas.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v||0);
-let stream=null,partes=[],produtos=[],conhecidos=[],ocupado=false;
+let stream=null,partes=[],produtos=[],conhecidos=[],pratos=[],ocupado=false;
 const MAXIMO=10;
 const aviso=t=>$('#aviso').textContent=t;
 const tela=q=>{$('#login').hidden=q!=='login';$('#visor').hidden=$('#acoes').hidden=q!=='camera';$('#resultado').hidden=q!=='resultado'};
@@ -95,7 +95,7 @@ F.ligarLogin($('#fm'),m=>$('#msg').textContent=m);
 F.aoMudarUsuario(async u=>{
   if(!u){desligar();tela('login');$('#msg').textContent='Entre com o mesmo e-mail do sistema.';$('#entrar').hidden=$('#fm').hidden=false;return}
   $('#fm').hidden=$('#entrar').hidden=true;
-  try{const ings=await F.lerParte('ings')||[];produtos=ings.map(i=>i.name);
+  try{const ings=await F.lerParte('ings')||[];pratos=(await F.lerParte('prods')||[]).map(p=>p.name);produtos=ings.map(i=>i.name);
     conhecidos=ings.map(i=>({nome:i.name,medida:{g:'g',kg:'g',ml:'ml',L:'ml',un:'un'}[i.prices?.[0]?.unit]||{m:'g',v:'ml',u:'un'}[i.stock?.f]||''}));ligar()}
   catch(e){tela('login');$('#msg').textContent=e.code==='permission-denied'?'Este e-mail não tem acesso ao sistema.':'Sem conexão. Verifique a internet e recarregue.'}
 });
@@ -142,7 +142,7 @@ async function ler(tipo){
     const cancelado=new Promise((_,falha)=>corte.signal.addEventListener('abort',()=>falha(new Error('Leitura cancelada.'))));
     const andar=(v,t)=>{pct=v;texto=t;pintar()};
     if(tipo==='receita'){
-      const lista=R.montarReceitas(await Promise.race([cancelado,R.lerReceitas(partes.map(p=>p.grande),conhecidos,andar,corte.signal)]));
+      const lista=R.montarReceitas(await Promise.race([cancelado,R.lerReceitas(partes.map(p=>p.grande),conhecidos,andar,corte.signal,pratos)]));
       if(!lista.length)erro='Não encontrei uma receita nessas fotos. Refaça a foto.';
       else{lista.forEach(x=>R.gravarLida(x).catch(()=>alert('A receita não foi salva. Verifique o acesso.')));partes=[];mostrarReceitas(lista)}
     }else{
@@ -163,8 +163,8 @@ async function ler(tipo){
 function mostrarReceitas(lista){
   desligar();tela('resultado');
   $('#resultado').innerHTML=`<div><h2 style="color:#c81e32">Receitas</h2><p class="mut">${lista.length} receita(s) lida(s)</p></div>
-  <div class="lista">${lista.map(r=>`<h2 style="margin-top:10px">${esc(r.name||'Sem nome')}</h2>`+r.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.raw)}</span></span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'—'}</b></div>`).join('')).join('')}</div>
-  <p class="mut">No sistema, abra Receitas para conferir, dar o nome e dizer quanto rende.</p>
+  <div class="lista">${lista.map(r=>`<h2 style="margin-top:10px">${r.tipo&&r.tipo!=='principal'?(r.tipo==='Cobertura'?'Cobertura: ':'Recheio / sabor: '):''}${esc(r.name||'Sem nome')}${r.pertence?' <span class="mut">· '+esc(r.pertence)+'</span>':''}</h2>`+r.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.raw)}</span></span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'—'}</b></div>`).join('')).join('')}</div>
+  <p class="mut">No sistema, abra Receitas para conferir, dizer o nome, quanto rende e, se faltar, de qual receita é o recheio ou a cobertura.</p>
   <button class="btn p" id="outra">Escanear outra</button>`;
   $('#outra').onclick=()=>{partes=[];ligar();atualizar()};
 }

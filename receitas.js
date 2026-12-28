@@ -12,7 +12,7 @@ const UN = ['g', 'kg', 'ml', 'L', 'un'];
 const esquema = S.object({ properties: {
   eh_receita: S.boolean(),
   receitas: S.array({ items: S.object({ properties: {
-    nome: S.string(), rende: S.number(), modo_preparo: S.string(),
+    nome: S.string(), tipo: S.enumString({ enum: ['principal', 'Recheio', 'Cobertura'] }), pertence: S.string(), sobre: S.string(), rende: S.number(), modo_preparo: S.string(),
     ingredientes: S.array({ items: S.object({ properties: {
       texto: S.string(), nome: S.string(), quantidade: S.number(), unidade: S.enumString({ enum: UN }), convertido: S.boolean()
     } }) })
@@ -28,10 +28,18 @@ const comLimite = (promessa, segundos) => new Promise((ok, erro) => {
 });
 
 // conhecidos: [{nome, medida: 'g'|'ml'|'un'|''}]
-export async function lerReceitas(imagens, conhecidos = [], aoAndar = () => {}, sinal) {
+export async function lerReceitas(imagens, conhecidos = [], aoAndar = () => {}, sinal, receitas = []) {
   const pedido = `Você lê receitas de confeitaria e cozinha em português do Brasil, escritas à mão ou impressas. As imagens são fotos das mesmas anotações: podem se sobrepor ou repetir trechos. Liste cada receita UMA vez; se houver mais de uma receita diferente, separe.
 Se não houver receita nas imagens, responda eh_receita=false e receitas vazio. Nunca invente ingrediente, quantidade ou passo que não esteja escrito.
 Palavras ou números RISCADOS são erros corrigidos por quem escreveu: ignore o que está riscado e use a correção escrita ao lado ou acima.
+COMO ORGANIZAR (o mais importante). O sistema guarda o prato (ex.: "Coxinha", "Bolo", "Sorvete"), dentro dele os recheios ou sabores, e as coberturas. Devolva um item separado para cada bloco, mesmo que esteja tudo na mesma folha:
+- tipo="principal": o prato ou a massa, que vale para qualquer recheio. nome = nome do prato, sem o sabor. pertence="".
+- tipo="Recheio": um recheio OU um sabor (são a mesma coisa). nome = só o sabor ("Recheio de frango" vira "Frango"). pertence = nome do prato.
+- tipo="Cobertura": cobertura ou calda. nome = só o sabor ("Cobertura de morango" vira "Morango"). pertence = nome do prato. sobre = o recheio ou sabor, somente se a folha disser que a cobertura é só dele; senão "".
+Títulos como "Coxinha de frango", "Bolo de cenoura", "Sorvete de uva", "Pastel de carne" são o prato ("Coxinha", "Bolo", "Sorvete", "Pastel") mais um sabor ("Frango", "Cenoura", "Uva", "Carne"). Se der para separar com segurança a massa ou base (bloco próprio, ou ingredientes claramente de massa) do recheio, devolva o "principal" só com a massa e um "Recheio" com o restante. Se não der para separar, devolva apenas um item "Recheio" com todos os ingredientes, nome = sabor e pertence = prato, sem "principal".
+Não divida nomes que são um prato só, como "Pão de queijo", "Doce de leite", "Pé de moleque", "Leite ninho".
+Se a folha tiver um prato e depois recheios, sabores ou coberturas sem dizer de quê, pertence = o prato dessa folha. Se a folha só tiver um recheio ou cobertura, sem citar o prato, pertence="" (não adivinhe).
+Pratos já cadastrados (se for um deles, escreva pertence ou nome exatamente igual): ${JSON.stringify(receitas.slice(0, 200))}.
 nome: título da receita, sem a expressão "Receita de", com a ortografia corrigida e inicial maiúscula (ex.: "Receita de coxinha de frando" vira "Coxinha de frango"). Sem título, use "".
 rende: quantas unidades ou porções a receita diz que rende; 0 se não disser.
 modo_preparo: o passo a passo como escrito, sem o que está riscado; "" se não houver.
@@ -74,9 +82,11 @@ Quando não houver quantidade ("a gosto"), use quantidade=0. Caso contrário con
 export function montarReceitas(r) {
   const n = v => (Number.isFinite(+v) && +v > 0 ? +v : 0);
   if (!r?.eh_receita) return [];
-  return (r.receitas || []).filter(x => x.ingredientes?.length).slice(0, 10).map(x => ({
-    criada: Date.now(), name: String(x.nome || '').replace(/^\s*receita\s+(de|da|do)?\s*/i, '').replace(/^./, c => c.toUpperCase()).slice(0, 60),
-    yield: n(x.rende), prep: String(x.modo_preparo || '').slice(0, 5000),
+  const maiuscula = t => String(t || '').trim().replace(/^./, c => c.toUpperCase()).slice(0, 60);
+  const ordem = { principal: 0, Recheio: 1, Cobertura: 2 };
+  return (r.receitas || []).filter(x => x.ingredientes?.length).slice(0, 10).sort((a, b) => (ordem[a.tipo] || 0) - (ordem[b.tipo] || 0)).map((x, k) => ({
+    criada: Date.now() - k, name: maiuscula(String(x.nome || '').replace(/^\s*(receita|recheio|sabor|cobertura|calda)\s+((de|da|do|para)\s+)?/i, '')),
+    tipo: String(x.tipo || 'principal'), pertence: maiuscula(x.pertence), sobre: maiuscula(x.sobre), yield: n(x.rende), prep: String(x.modo_preparo || '').slice(0, 5000),
     items: x.ingredientes.slice(0, 60).map(i => ({ raw: String(i.texto || '').slice(0, 100), name: String(i.nome || '').slice(0, 60), qty: n(i.quantidade), unit: UN.includes(i.unidade) ? i.unidade : 'un', approx: !!i.convertido }))
   }));
 }

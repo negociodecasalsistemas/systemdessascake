@@ -130,12 +130,16 @@ input[type=file]::file-selector-button{font:600 12.5px var(--sans);color:var(--o
 .c-est{grid-template-columns:1fr 290px}.rola{overflow:auto;min-height:0}
 .el{display:flex;justify-content:space-between;gap:10px;width:100%;font:inherit;color:var(--ink);background:none;border:0;border-bottom:1px solid var(--shade);padding:11px 8px;cursor:pointer;text-align:left}.el:hover{background:var(--shade)}
 .notas-est .nota{cursor:default}
-.sim-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:13px;background:var(--shade);margin-top:6px;border:1px solid transparent}.sim-item.on{border-color:var(--ac)}
+.sim-item{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:13px;background:var(--shade);margin-top:6px;border:1px solid transparent}.sim-item.on{border-color:var(--ac)}
 .sim-item label{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);margin:0}.sim-item input[type=checkbox],.il input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--ac);flex:none}
-.sim-item .vezes{font-size:11px;color:var(--mut);flex:none}.sim-item .vezes input{width:58px;margin:0;padding:4px 8px}
+.sim-item .vezes{font-size:11px;color:var(--mut);flex:none}.sim-item .vezes input{display:block;width:58px;margin:0;padding:4px 8px}
 .sl{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.sl span{display:block;font-size:12px;color:var(--mut)}.sl>b{text-align:right;white-space:nowrap}
 .sl.neg{background:#fdecee;border-radius:10px;padding:8px 10px;margin-top:4px}.sl.neg span{color:#c81e32}
 .sr{padding:8px 0;border-bottom:1px solid var(--shade)}
+.partes{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.partes label{flex:1;min-width:120px;max-width:200px}.partes .btn{margin-bottom:3px}
+.simlinha{display:flex;gap:6px;flex-wrap:wrap;align-items:end;width:100%}.simlinha label:not(.vezes){flex:1;min-width:96px;display:block;font-size:11px;color:var(--mut)}.simlinha select{margin-top:2px;padding:4px 6px}
+.pt{display:grid;grid-template-columns:1.3fr 1fr 1.2fr auto;gap:6px;align-items:center;margin-top:8px}.pt input,.pt select{margin:0;padding:6px 8px}.pt .ex{display:flex;gap:4px;align-items:center;margin:0}.pt .ex input{width:auto}
+@media(max-width:520px){.pt{grid-template-columns:1fr 1fr}.pt input[name=nome]{grid-column:1/-1}}
 .lidas{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .il{display:grid;grid-template-columns:auto 72px 70px minmax(0,1fr);gap:4px 8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--shade)}.il input,.il select{margin:0}.il small{grid-column:2/-1;font-size:11.5px;color:var(--mut)}
 .itens input.qtd{display:inline-block;width:56px;text-align:right}
@@ -274,10 +278,21 @@ function warn(){setTimeout(()=>toast('Atenção: este navegador não está salva
 function valid(d){if(!d||!['ings','prods','fin'].every(k=>Array.isArray(d[k])))return null;
   const ok=x=>typeof x==='string'&&/^[\w-]+$/.test(x);
   if(!d.ings.every(i=>ok(i.id)&&Array.isArray(i.prices)&&i.prices.every(p=>ok(p.id)&&UNITS[p.unit])))return null;
-  if(!d.prods.every(p=>ok(p.id)&&Array.isArray(p.recipe)&&p.recipe.every(l=>ok(l.ing)&&UNITS[l.unit])))return null;
+  if(!d.prods.every(p=>ok(p.id)&&Array.isArray(p.recipe)&&p.recipe.every(l=>ok(l.ing)&&UNITS[l.unit])&&(p.subs||[]).every(x=>ok(x.id)&&TIPOS.includes(x.tipo)&&Array.isArray(x.recipe)&&x.recipe.every(l=>ok(l.ing)&&UNITS[l.unit]))))return null;
   if(!d.fin.every(f=>ok(f.id)&&['in','out','inv'].includes(f.type)&&/^\d{4}-\d{2}-\d{2}$/.test(f.date)))return null;
   d.alias=d.alias&&d.alias.mk&&d.alias.it?d.alias:{mk:{},it:{}};return d}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._);t._=setTimeout(()=>t.classList.remove('on'),2600)}
+
+/* ---------- partes da receita (recheio, sabor, cobertura) ---------- */
+const TIPOS=['Recheio','Cobertura'];
+const rot=t=>t==='Cobertura'?'Cobertura':'Recheio / sabor';
+const subs=p=>p.subs||[];
+function escolhidas(p,sel=p.sel||{}){const c=TIPOS.map(t=>subs(p).find(x=>x.id===sel[t]&&x.tipo===t)).filter(Boolean);return c.filter(x=>!x.pai||c.some(y=>y.id===x.pai))}
+const linhas=(p,sel)=>[...p.recipe,...escolhidas(p,sel).flatMap(x=>x.recipe)];
+const todas=p=>[...p.recipe,...subs(p).flatMap(x=>x.recipe)];
+const nomeCheio=(p,sel)=>[p.name,...escolhidas(p,sel).map(x=>x.name)].join(' · ');
+function seletores(p,sel,attr){const c=escolhidas(p,sel);return TIPOS.map(t=>{const l=subs(p).filter(x=>x.tipo===t&&(!x.pai||c.some(y=>y.id===x.pai)));
+  return l.length?`<label>${rot(t)}<select ${attr} data-tipo="${t}"><option value="">Nenhum</option>${l.map(x=>opt(x.id,x.name,c.find(y=>y.tipo===t)?.id)).join('')}</select></label>`:''}).join('')}
 
 /* ---------- cálculo ---------- */
 const perBase=p=>p.price/(p.qty*UNITS[p.unit][1]);
@@ -290,7 +305,7 @@ function pick(l,market){const i=db.ings.find(x=>x.id===l.ing);if(!i)return{price
 const costOf=(l,p)=>p?l.qty*UNITS[l.unit][1]*perBase(p):null;
 const marketOf=p=>markets().find(m=>p.market&&norm(m)===norm(p.market))||'';
 function calc(p,market=marketOf(p)){
-  let ingr=0,missing=0,away=0;p.recipe.forEach(l=>{const x=pick(l,market),c=costOf(l,x.price);if(x.away)away++;c===null?missing++:ingr+=c});
+  let ingr=0,missing=0,away=0;linhas(p).forEach(l=>{const x=pick(l,market),c=costOf(l,x.price);if(x.away)away++;c===null?missing++:ingr+=c});
   const y=p.yield>0?p.yield:1, labor=p.hours*p.rate, pack=p.pack*y, energy=p.energy;
   const base=ingr+labor+pack+energy, over=base*p.over/100, total=base+over, unit=total/y;
   const fee=p.fee/100, m=p.margin/100;
@@ -300,65 +315,103 @@ function calc(p,market=marketOf(p)){
   return{ingr,labor,pack,energy,over,total,unit,price,profit,y,missing,away}}
 
 /* ---------- estoque e simulação ---------- */
-const famDe=i=>!i?null:i.stock?.q>0?i.stock.f:i.prices[0]?UNITS[i.prices[0].unit][0]:db.prods.flatMap(p=>p.recipe).filter(l=>l.ing===i.id).map(l=>UNITS[l.unit][0])[0]||null;
+const famDe=i=>!i?null:i.stock?.q>0?i.stock.f:i.prices[0]?UNITS[i.prices[0].unit][0]:db.prods.flatMap(todas).filter(l=>l.ing===i.id).map(l=>UNITS[l.unit][0])[0]||null;
 const semAcento=s=>norm(String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const produtoDe=nome=>db.ings.find(i=>norm(i.name)===norm(nome))||db.ings.find(i=>semAcento(i.name)===semAcento(nome));
 const medida=(q,f)=>{q=Math.round(q*1000)/1000;return f==='u'?fmt(q)+' un':q>=1000?fmt(q/1000)+(f==='m'?' kg':' L'):fmt(q)+(f==='m'?' g':' ml')};
 const nomeFam=f=>({m:'g/kg',v:'ml/L',u:'unidades'})[f];
-function simular(sel){
+const novaSim=id=>({k:uid(),id,vezes:1,sel:{...(db.prods.find(p=>p.id===id)?.sel||{})}});
+function simular(sim){
   const resto={},total={},receitas=[];
-  for(const[id,vezes]of sel){
-    const p=db.prods.find(x=>x.id===id);if(!p||!(vezes>0))continue;
-    const precisa={};
-    p.recipe.forEach(l=>{const f=UNITS[l.unit][0],k=l.ing+'|'+f;precisa[k]=(precisa[k]||0)+l.qty*UNITS[l.unit][1]*vezes});
+  for(const e of sim){
+    const p=db.prods.find(x=>x.id===e.id);if(!p||!(e.vezes>0))continue;
+    const precisa={},usadas=linhas(p,e.sel);
+    usadas.forEach(l=>{const f=UNITS[l.unit][0],k=l.ing+'|'+f;precisa[k]=(precisa[k]||0)+l.qty*UNITS[l.unit][1]*e.vezes});
     const falta=[];
     for(const[k,q]of Object.entries(precisa)){
       const[ing,f]=k.split('|'),i=db.ings.find(x=>x.id===ing);
-      if(!total[k]){const tem=i?.stock?.f===f?i.stock.q:0;resto[k]=tem;total[k]={name:i?i.name:'Removido',f,tem,precisa:0,outra:i?.stock?.q>0&&i.stock.f!==f?i.stock:null}}
+      if(!total[k]){const tem=i?.stock?.f===f?i.stock.q:0;resto[k]=tem;total[k]={ing,name:i?i.name:'Removido',f,tem,precisa:0,outra:i?.stock?.q>0&&i.stock.f!==f?i.stock:null}}
       total[k].precisa+=q;
       const usa=Math.min(resto[k],q);resto[k]-=usa;
       if(q-usa>1e-6)falta.push({name:total[k].name,f,q:q-usa});
     }
-    receitas.push({p,vezes,falta});
+    receitas.push({nome:nomeCheio(p,e.sel),vezes:e.vezes,falta,itens:usadas.length});
   }
-  const linhas=Object.values(total).map(t=>({...t,sobra:Math.max(0,t.tem-t.precisa),falta:t.precisa-t.tem>1e-6?t.precisa-t.tem:0})).sort((a,b)=>(b.falta>0)-(a.falta>0)||a.name.localeCompare(b.name,'pt'));
-  return{linhas,receitas}}
+  const ls=Object.values(total).map(t=>({...t,sobra:Math.max(0,t.tem-t.precisa),falta:t.precisa-t.tem>1e-6?t.precisa-t.tem:0})).sort((a,b)=>(b.falta>0)-(a.falta>0)||a.name.localeCompare(b.name,'pt'));
+  return{linhas:ls,receitas}}
 function resultadoSim(){
-  const{linhas,receitas}=simular(ui.sim);
-  if(!receitas.length)return'<div class="empty"><h2>Escolha as receitas</h2>Marque uma ou mais ao lado e diga quantas vezes vai fazer cada uma.</div>';
-  if(!linhas.length)return'<div class="empty">As receitas marcadas ainda não têm ingredientes.</div>';
-  const faltam=linhas.filter(l=>l.falta);
+  const{linhas:ls,receitas}=simular(ui.sim);
+  if(!receitas.length){if(ui.feito)return`<h2>Produção executada ✓</h2><p class="mut">${ui.feito.nomes}</p><h3 style="margin-top:14px">Ficou no estoque</h3>${ui.feito.sobras.map(x=>`<div class="line"><span>${esc(x.name)}</span><b class="${x.q?'':'neg'}">${x.q?medida(x.q,x.f):'acabou'}</b></div>`).join('')}`;
+    return'<div class="empty"><h2>Escolha as receitas</h2>Marque uma ou mais ao lado e diga quantas vezes vai fazer cada uma.</div>'}
+  if(!ls.length)return'<div class="empty">As receitas marcadas ainda não têm ingredientes.</div>';
+  const faltam=ls.filter(l=>l.falta);
   return`<h2>${faltam.length?`<span class="neg">Falta${faltam.length>1?'m':''} ${faltam.length} ingrediente${faltam.length>1?'s':''}</span>`:'Dá para fazer tudo'}</h2>
-  <div class="slista">${linhas.map(l=>`<div class="sl ${l.falta?'neg':''}"><div><b>${esc(l.name)}</b><span>Tem ${medida(l.tem,l.f)} · precisa ${medida(l.precisa,l.f)}${l.outra?` · o estoque está em ${nomeFam(l.outra.f)} (${medida(l.outra.q,l.outra.f)}), a receita em ${nomeFam(l.f)}`:''}</span></div><b>${l.falta?'Falta '+medida(l.falta,l.f):'Sobra '+medida(l.sobra,l.f)}</b></div>`).join('')}</div>
+  <div class="slista">${ls.map(l=>`<div class="sl ${l.falta?'neg':''}"><div><b>${esc(l.name)}</b><span>Tem ${medida(l.tem,l.f)} · precisa ${medida(l.precisa,l.f)}${l.outra?` · o estoque está em ${nomeFam(l.outra.f)} (${medida(l.outra.q,l.outra.f)}), a receita em ${nomeFam(l.f)}`:''}</span></div><b>${l.falta?'Falta '+medida(l.falta,l.f):'Sobra '+medida(l.sobra,l.f)}</b></div>`).join('')}</div>
   <h3 style="margin-top:16px">Por receita</h3>${receitas.length>1?'<p class="mut">O estoque é usado na ordem em que você marcou.</p>':''}
-  ${receitas.map(r=>`<div class="sr"><b>${esc(r.p.name)} × ${fmt(r.vezes)}</b>${r.falta.length?`<div class="neg">Pôr no estoque: ${r.falta.map(f=>`${esc(f.name)} (${medida(f.q,f.f)})`).join(', ')}</div>`:r.p.recipe.length?'<div class="mut">O estoque dá para esta receita ✓</div>':'<div class="mut">Sem ingredientes cadastrados.</div>'}</div>`).join('')}`}
+  ${receitas.map(r=>`<div class="sr"><b>${esc(r.nome)} × ${fmt(r.vezes)}</b>${r.falta.length?`<div class="neg">Pôr no estoque: ${r.falta.map(f=>`${esc(f.name)} (${medida(f.q,f.f)})`).join(', ')}</div>`:r.itens?'<div class="mut">O estoque dá para esta receita ✓</div>':'<div class="mut">Sem ingredientes cadastrados.</div>'}</div>`).join('')}`}
 function telaSim(){
-  return head('Simular <em>produção</em>','Só uma simulação: o estoque não muda.','<button class="btn" data-a="simSair">← Voltar</button>')+
-  `<div class="cols c-mk c-sim"><div class="card rola"><h3>Receitas</h3>${byName(db.prods).map(p=>{const s=ui.sim.find(x=>x[0]===p.id);return`<div class="sim-item ${s?'on':''}"><label><input type="checkbox" data-c="simSel" data-id="${p.id}" ${s?'checked':''}><span>${esc(p.name)}</span></label>${s?`<label class="vezes">vezes<input data-vezes="${p.id}" value="${fmt(s[1])}" ${dec}></label>`:''}</div>`}).join('')}</div>
+  return head('Simular ou <em>executar</em>','Simular não muda nada. Executar tira do estoque.','<button class="btn" data-a="simSair">← Voltar</button><button class="btn p" data-a="executar">Executar</button>')+
+  `<div class="cols c-mk c-sim"><div class="card rola"><h3>Receitas</h3>${byName(db.prods).map(p=>{const es=ui.sim.filter(x=>x.id===p.id);return`<div class="sim-item ${es.length?'on':''}"><label><input type="checkbox" data-c="simSel" data-id="${p.id}" ${es.length?'checked':''}><span>${esc(p.name)}</span></label>
+    ${es.map((e,n)=>`<div class="simlinha">${seletores(p,e.sel,`data-c="simTipo" data-k="${e.k}"`)}<label class="vezes">Vezes<input data-vezes="${e.k}" value="${fmt(e.vezes)}" ${dec}></label>${n?`<button class="btn s" data-a="simTira" data-id="${e.k}" aria-label="Remover">×</button>`:''}</div>`).join('')}
+    ${es.length&&subs(p).length?`<button class="btn s" data-a="simMais" data-id="${p.id}">+ outro recheio ou sabor</button>`:''}</div>`}).join('')}</div>
   <div class="card rola" id="simres">${resultadoSim()}</div></div>`}
+function executar(){
+  const{linhas:ls,receitas}=simular(ui.sim);
+  if(!ls.length)return toast('Marque pelo menos uma receita com ingredientes');
+  const faltam=ls.filter(l=>l.falta);
+  ask(faltam.length?'Está faltando ingrediente':'Executar receita?',
+    `<div style="max-height:46vh;overflow:auto"><p>${receitas.map(r=>`${esc(r.nome)} × ${fmt(r.vezes)}`).join('<br>')}</p>${faltam.length?`<div class="neg" style="margin-top:12px">${faltam.map(l=>`<div class="line"><span>${esc(l.name)}${l.outra?' (medida diferente, não será descontado)':''}</span><b>falta ${medida(l.falta,l.f)}</b></div>`).join('')}</div><p class="mut" style="margin-top:10px">Se continuar, usa o que tiver e esses itens ficam zerados.</p>`:'<p class="mut" style="margin-top:10px">Os ingredientes saem do estoque.</p>'}</div>`,
+    faltam.length?'Continuar mesmo assim':'Executar',()=>{
+      const agora=simular(ui.sim),sobras=[];
+      agora.linhas.forEach(l=>{const i=db.ings.find(x=>x.id===l.ing);if(!i||i.stock?.f!==l.f)return;const q=Math.round(l.sobra*1000)/1000;i.stock={q,f:l.f};sobras.push({name:i.name,q,f:l.f})});
+      ui.feito={nomes:agora.receitas.map(r=>`${esc(r.nome)} × ${fmt(r.vezes)}`).join(' · '),sobras};ui.sim=[];done('Produção executada. Estoque atualizado.')})}
+function partesDialogo(){
+  const p=db.prods.find(x=>x.id===ui.open),linha=x=>{const id=x?.id||'novo';return`<div class="pt" data-s="${id}"><input name="nome" maxlength="50" value="${esc(x?.name||'')}" placeholder="${x?'Nome':'Nova parte (ex.: Frango)'}" aria-label="Nome"><select name="tipo" aria-label="Tipo">${TIPOS.map(t=>opt(t,rot(t),x?.tipo)).join('')}</select><select name="pai" aria-label="Dentro de"><option value="">Para qualquer um</option>${subs(p).filter(y=>y.id!==id&&y.tipo==='Recheio').map(y=>opt(y.id,'Só para '+y.name,x?.pai)).join('')}</select>${x?'<label class="ex"><input type="checkbox" name="ex"> excluir</label>':''}</div>`};
+  ask('Partes de '+esc(p.name),`<p class="mut">Recheios (ou sabores) e coberturas. Os ingredientes de cada parte você adiciona na tela da receita.</p><div style="max-height:48vh;overflow:auto">${subs(p).map(linha).join('')}${linha()}</div>`,'Salvar',d=>{
+    const lista=[...subs(p)],fora=new Set();
+    d.querySelectorAll('.pt').forEach(el=>{const v=n=>el.querySelector(`[name=${n}]`),nome=v('nome').value.trim();
+      if(el.dataset.s==='novo'){if(nome){const x={id:uid(),name:nome,tipo:v('tipo').value,pai:v('pai').value||null,recipe:[],prep:''};lista.push(x);p.sel={...p.sel,[x.tipo]:x.id}}return}
+      const x=lista.find(y=>y.id===el.dataset.s);if(v('ex').checked)return fora.add(x.id);
+      x.name=nome||x.name;x.tipo=v('tipo').value;x.pai=v('pai').value||null});
+    p.subs=lista.filter(x=>!fora.has(x.id));
+    p.subs.forEach(x=>{const pai=p.subs.find(y=>y.id===x.pai);if(!pai||x.tipo!=='Cobertura'||pai.tipo!=='Recheio')x.pai=null});
+    done('Partes salvas')})}
 
 /* ---------- receita escaneada ---------- */
+const achaReceita=nome=>db.prods.find(p=>semAcento(p.name)===semAcento(nome));
 function abrirLida(id){const r=window.nuvem?.lidas().find(x=>x.id===id);if(!r)return;
-  const igual=db.prods.find(p=>semAcento(p.name)===semAcento(r.name));
-  ui.lida={id,target:igual?igual.id:'',name:igual?igual.name:r.name||'',yield:r.yield?fmt(r.yield):'',prep:r.prep||'',
+  let tipo=TIPOS.includes(r.tipo)?r.tipo:'',nome=r.name||'',pai=r.pertence||'';
+  if(!tipo&&!achaReceita(nome)){ // "Coxinha de frango" com "Coxinha" já cadastrada: sugere como recheio
+    const base=db.prods.find(p=>semAcento(nome).startsWith(semAcento(p.name)+' de '));
+    if(base){tipo='Recheio';pai=base.name;nome=nome.slice(base.name.length+4).replace(/^./,c=>c.toUpperCase())}}
+  const igual=!tipo&&achaReceita(nome);
+  ui.lida={id,original:r.name||'',tipo,pai:achaReceita(pai)?.name||pai,sobre:r.sobre||'',target:igual?igual.id:'',name:igual?igual.name:nome,yield:r.yield?fmt(r.yield):'',prep:r.prep||'',
     items:r.items.map(i=>({use:i.qty>0,name:produtoDe(i.name)?.name||i.name,qty:i.qty?fmt(i.qty):'',unit:UNITS[i.unit]?i.unit:'un',raw:i.raw||'',approx:i.approx}))};
   render()}
+function dentroDe(){const d=ui.lida;if(d.tipo!=='Cobertura')return'';const p=achaReceita(d.pai),l=(p?subs(p):[]).filter(x=>x.tipo==='Recheio').map(x=>x.name);
+  const atual=l.find(n=>semAcento(n)===semAcento(d.sobre));if(atual)d.sobre=atual;else if(d.sobre)l.push(d.sobre);
+  return l.length?`<label class="full">Só para um recheio ou sabor?<select data-r="sobre"><option value="">Não, serve para qualquer um</option>${l.map(n=>opt(n,'Só para '+n,d.sobre)).join('')}</select></label>`:''}
 function telaLida(){
-  const d=ui.lida,alvo=db.prods.find(p=>p.id===d.target);
+  const d=ui.lida,parte=!!d.tipo,alvo=parte?achaReceita(d.pai):db.prods.find(p=>p.id===d.target);
   return head('Conferir <em>receita</em>','Compare com o papel antes de salvar.','<button class="btn" data-a="lidaSair">← Voltar</button>')+
   `<div class="cols c-nf"><div class="card"><div class="form two">
-    <label class="full">Salvar como<select data-c="lidaAlvo">${opt('','Receita nova',d.target)}${byName(db.prods).map(p=>opt(p.id,'Atualizar: '+p.name,d.target)).join('')}</select></label>
-    <label class="full">Nome da receita<input data-r="name" maxlength="60" value="${esc(d.name)}" placeholder="Dê um nome"></label>
+    <label class="full">O que é?<select data-c="lidaTipo">${opt('','Receita (ou massa)',d.tipo)}${TIPOS.map(t=>opt(t,rot(t),d.tipo)).join('')}</select></label>
+    ${parte?`<label class="full">De qual receita é?<input data-r="pai" list="dlRec" maxlength="60" value="${esc(d.pai)}" placeholder="Escolha ou escreva (ex.: Coxinha)"></label><datalist id="dlRec">${byName(db.prods).map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist>`
+      :`<label class="full">Salvar como<select data-c="lidaAlvo">${opt('','Receita nova',d.target)}${byName(db.prods).map(p=>opt(p.id,'Atualizar: '+p.name,d.target)).join('')}</select></label>`}
+    <label class="full">${parte?(d.tipo==='Cobertura'?'Nome da cobertura':'Nome do recheio ou sabor'):'Nome da receita'}<input data-r="name" maxlength="60" value="${esc(d.name)}" placeholder="${parte?'Ex.: '+(d.tipo==='Cobertura'?'Morango':'Frango'):'Dê um nome'}"></label>
+    <div class="full" id="dentro">${parte?dentroDe():''}</div>
     <label class="full">Quanto rende (unidades)<input data-r="yield" value="${esc(d.yield)}" ${dec} placeholder="${alvo?fmt(alvo.yield):'Ex.: 30'}"></label></div>
-    ${alvo?'<p class="mut" style="margin-top:8px">Os ingredientes dessa receita serão trocados por estes. Preço, lucro e foto continuam.</p>':''}
-    <div class="row" style="margin-top:12px"><button class="btn p" data-a="lidaSalvar">${alvo?'Atualizar receita':'Salvar receita'}</button><button class="btn" data-a="lidaExcluir">Descartar</button></div></div>
+    <p class="mut" style="margin-top:8px">${parte?'Se essa receita não existir, ela é criada. Uma parte com o mesmo nome é atualizada.':alvo?'Os ingredientes da receita serão trocados por estes. Partes, preço, lucro e foto continuam.':''}</p>
+    <div class="row" style="margin-top:12px"><button class="btn p" data-a="lidaSalvar">${!parte&&alvo?'Atualizar receita':'Salvar'}</button><button class="btn" data-a="lidaExcluir">Descartar</button></div></div>
   <div class="card rola"><h3>Ingredientes</h3>${d.items.map((i,k)=>`<div class="il"><input type="checkbox" data-r="use" data-k="${k}" ${i.use?'checked':''} aria-label="Incluir"><input data-r="qty" data-k="${k}" value="${esc(i.qty)}" ${dec} aria-label="Quantidade" placeholder="Qtd."><select data-r="unit" data-k="${k}" aria-label="Unidade">${Object.keys(UNITS).map(u=>opt(u,u,i.unit)).join('')}</select><input data-r="name" data-k="${k}" value="${esc(i.name)}" list="dlLida" aria-label="Ingrediente" placeholder="Ingrediente">${i.raw?`<small>Escrito: ${esc(i.raw)}${i.approx?' · <b>medida convertida, confira</b>':''}</small>`:''}</div>`).join('')}
     <button class="btn s" data-a="lidaLinha" style="margin-top:8px">+ Ingrediente</button>
     <datalist id="dlLida">${db.ings.map(i=>`<option value="${esc(i.name)}">`).join('')}</datalist>
     <label style="margin-top:14px">Modo de preparo<textarea class="prep" data-r="prep" maxlength="5000">${esc(d.prep)}</textarea></label></div></div>`}
+const receitaNova=name=>({id:uid(),name,recipe:[],prep:'',market:'',yield:1,pack:0,hours:0,rate:0,energy:0,over:10,fee:0,mode:'margin',margin:40});
 function salvarLida(){
-  const d=ui.lida,nome=d.name.trim(),itens=d.items.filter(i=>i.use);
-  if(!nome)return toast('Dê um nome à receita');
+  const d=ui.lida,nome=d.name.trim(),itens=d.items.filter(i=>i.use),pai=d.pai.trim();
+  if(d.tipo&&!pai)return toast('Diga de qual receita é');
+  if(!nome)return toast(d.tipo?'Dê um nome à parte':'Dê um nome à receita');
   if(!itens.length)return toast('Marque pelo menos um ingrediente');
   const fam={};
   for(const i of itens){
@@ -367,10 +420,21 @@ function salvarLida(){
     if(ja&&ja!==f)return toast(`"${i.name}" é medido em ${nomeFam(ja)}`);
     fam[k]=f}
   const recipe=itens.map(i=>{let g=produtoDe(i.name);if(!g)db.ings.push(g={id:uid(),name:i.name.trim(),prices:[]});return{ing:g.id,qty:num(i.qty),unit:i.unit}});
-  let p=db.prods.find(x=>x.id===d.target);const nova=!p,rende=num(d.yield);
-  if(nova){p={id:uid(),prep:'',market:'',yield:1,pack:0,hours:0,rate:0,energy:0,over:10,fee:0,mode:'margin',margin:40};db.prods.push(p)}
-  Object.assign(p,{name:nome,recipe});if(rende>0)p.yield=rende;if(d.prep.trim())p.prep=d.prep.trim();
-  ui.lida=null;ui.prod=ui.open=p.id;ui.q='';save();window.nuvem?.apagarLida(d.id);render();toast(nova?'Receita salva':'Receita atualizada')}
+  let p=d.tipo?achaReceita(pai):db.prods.find(x=>x.id===d.target);const nova=!p,rende=num(d.yield);
+  if(nova)db.prods.push(p=receitaNova(d.tipo?pai:nome));
+  if(d.tipo){
+    let acima=null;
+    if(d.tipo==='Cobertura'&&d.sobre){acima=subs(p).find(y=>y.tipo==='Recheio'&&semAcento(y.name)===semAcento(d.sobre));
+      if(!acima)(p.subs=subs(p)).push(acima={id:uid(),name:d.sobre,tipo:'Recheio',pai:null,recipe:[],prep:''})}
+    const dentro=acima?.id||null;
+    let x=subs(p).find(y=>y.tipo===d.tipo&&(y.pai||null)===dentro&&semAcento(y.name)===semAcento(nome));
+    if(!x)(p.subs=subs(p)).push(x={id:uid(),name:nome,tipo:d.tipo,pai:dentro,recipe:[],prep:''});
+    x.recipe=recipe;if(d.prep.trim())x.prep=d.prep.trim();
+    p.sel={...p.sel,[x.tipo]:x.id,...(acima?{[acima.tipo]:acima.id}:{})};
+  }else{Object.assign(p,{name:nome,recipe});if(d.prep.trim())p.prep=d.prep.trim()
+    if(d.original&&d.original!==nome)window.nuvem?.renomearPai(d.original,nome)}
+  if(rende>0)p.yield=rende;
+  ui.lida=null;ui.prod=ui.open=p.id;ui.q='';save();window.nuvem?.apagarLida(d.id);render();toast(d.tipo?`Salvo em ${p.name}`:nova?'Receita salva':'Receita atualizada')}
 
 /* ---------- finanças ---------- */
 const ym=d=>d.slice(0,7);
@@ -399,7 +463,7 @@ function page(key,list,size){const n=Math.max(1,Math.ceil(list.length/size)),i=M
   return{items:list.slice(i*size,(i+1)*size),start:i*size,nav:n>1?`<div class="pager"><button class="btn s" data-a="pg" data-id="${key}" data-d="-1" ${i?'':'disabled'} aria-label="Anterior">‹</button>${i+1} de ${n}<button class="btn s" data-a="pg" data-id="${key}" data-d="1" ${i<n-1?'':'disabled'} aria-label="Próxima">›</button></div>`:''}}
 const byName=a=>[...a].sort((x,y)=>x.name.localeCompare(y.name,'pt'));
 const opt=(v,t,sel)=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(t)}</option>`;
-function compare(p){const mk=markets(),cur=marketOf(p);if(!p.recipe.length||!mk.length)return'<p class="mut">Adicione ingredientes para comparar os mercados.</p>';
+function compare(p){const mk=markets(),cur=marketOf(p);if(!linhas(p).length||!mk.length)return'<p class="mut">Adicione ingredientes para comparar os mercados.</p>';
   const row=(m,label)=>{const c=calc(p,m),lack=c.away+c.missing;return`<button class="mk ${cur===m?'on':''}" data-a="market" data-id="${p.id}" data-m="${esc(m)}"><span>${esc(label)}</span><b>${lack?`falta${lack>1?'m':''} ${lack} item${lack>1?'s':''}`:money(c.ingr)}</b></button>`};
   const pg=page('cmp',mk,fit(470,42,2));
   return row('','Menor preço')+pg.items.map(m=>row(m,m)).join('')+pg.nav}
@@ -413,6 +477,7 @@ calc(){
     <div class="card"><form class="form two" id="adj">
       <label class="full">Receita<select data-c="pickProd">${byName(db.prods).map(x=>opt(x.id,x.name,p.id)).join('')}</select></label>
       <label class="full">Comprando em<select data-c="pickMk">${opt('','Menor preço de cada item',marketOf(p))}${markets().map(m=>opt(m,m,marketOf(p))).join('')}</select></label>
+      ${seletores(p,p.sel,`data-c="sel" data-id="${p.id}"`)}
       ${field('Rendimento (unidades)','yield',fmt(p.yield),dec)}
       ${field('Embalagem por unid. (R$)','pack',fmt(p.pack),dec)}
       ${field('Tempo de preparo (h)','hours',fmt(p.hours),dec)}
@@ -429,21 +494,23 @@ rec(){
   if(ui.lida)return telaLida();
   if(ui.sim)return telaSim();
   const lidas=window.nuvem?.lidas()||[];
-  const top=head('Suas <em>receitas</em>','Cadastre uma vez. Os valores acompanham os preços dos mercados.',`${db.prods.length?'<button class="btn" data-a="sim">Simular produção</button>':''}<label class="btn">${window.nuvem?.lendoReceita()?'Lendo…':'Enviar foto de receita'}<input type="file" id="recFile" accept="image/*" multiple hidden></label><button class="btn p" data-a="newProd">+ Nova receita</button>`)+
-    (lidas.length?`<div class="lidas"><h3>Receitas escaneadas a conferir (${lidas.length})</h3>${lidas.map(r=>`<button class="btn s" data-a="lidaAbrir" data-id="${r.id}">${esc(r.name||'Sem nome')} · ${r.items.length} itens</button>`).join('')}</div>`:'');
+  const top=head('Suas <em>receitas</em>','Cadastre uma vez. Os valores acompanham os preços dos mercados.',`${db.prods.length?'<button class="btn" data-a="sim">Simular produção</button><button class="btn p" data-a="sim">Executar</button>':''}<label class="btn">${window.nuvem?.lendoReceita()?'Lendo…':'Enviar foto de receita'}<input type="file" id="recFile" accept="image/*" multiple hidden></label><button class="btn p" data-a="newProd">+ Nova receita</button>`)+
+    (lidas.length?`<div class="lidas"><h3>Receitas escaneadas a conferir (${lidas.length})</h3>${lidas.map(r=>`<button class="btn s" data-a="lidaAbrir" data-id="${r.id}">${TIPOS.includes(r.tipo)?rot(r.tipo)+': ':''}${esc(r.name||'Sem nome')} · ${r.items.length} itens</button>`).join('')}</div>`:'');
   if(!db.prods.length)return top+`<div class="card empty"><h2>Nenhuma receita ainda</h2>Crie a primeira e escolha os ingredientes na sua base de produtos.</div>`;
   const q=norm(ui.q),p=db.prods.find(x=>x.id===ui.open);
   const list=page('list',byName(db.prods).filter(x=>norm(x.name).includes(q)),fit(270,43));
   const left=`<div class="card lista-rec"><label>Buscar<input id="q" value="${esc(ui.q)}" placeholder="Ex.: brigadeiro"></label>
-    <div class="list">${list.items.map(x=>`<button class="item ${p&&p.id===x.id?'on':''}" data-a="open" data-id="${x.id}">${esc(x.name)}<span>›</span></button>`).join('')}</div>${list.nav}</div>`;
+    <div class="list">${list.items.map(x=>`<button class="item ${p&&p.id===x.id?'on':''}" data-a="open" data-id="${x.id}">${esc(x.name)}<span>${subs(x).length?`<small>${subs(x).length} parte${subs(x).length>1?'s':''}</small> `:''}›</span></button>`).join('')}</div>${list.nav}</div>`;
   if(!p)return top+`<div class="cols c-mk">${left}<div class="card empty"><h2>Receita guardada</h2>Selecione uma receita para ver ingredientes e valores.</div></div>`;
-  const c=calc(p),mkt=marketOf(p),lines=page('lines',p.recipe,fit(355,39));
+  const c=calc(p),mkt=marketOf(p),partes=escolhidas(p),
+    cheia=[...p.recipe.map((l,n)=>({l,id:'',n})),...partes.flatMap(x=>x.recipe.map((l,n)=>({l,id:x.id,n,de:x.name})))],lines=page('lines',cheia,fit(subs(p).length?415:390,39)),temPrep=p.prep||partes.some(x=>x.prep);
   const mid=`<div class="card stack"><div class="between"><div class="titulo"><button class="foto ${foto(p)?'tem':''}" data-a="foto" data-id="${p.id}" style="${foto(p)?`background-image:url(${foto(p)})`:''}" aria-label="Foto da receita">${foto(p)?'':'+ foto'}</button><h2>${esc(p.name)}</h2></div><div class="row"><button class="btn s volta" data-a="close">← Voltar</button><button class="btn s" data-a="rename" data-id="${p.id}">Renomear</button><button class="btn s" data-a="delProd" data-id="${p.id}">Excluir</button><button class="btn s esc" data-a="close">Esconder</button></div></div>
-  ${db.ings.length?`<form class="form lineform" data-f="line"><label>Produto da base<select name="ing" data-c="lineIng">${byName(db.ings).map(i=>opt(i.id,i.name)).join('')}</select></label>${field('Quantidade usada','qty','',dec+' required')}<label>Unidade<select name="unit" id="lu">${unitOpts(byName(db.ings)[0])}</select></label><button class="btn p">Adicionar</button></form>`:'<p><button class="btn p" data-a="goMk">Cadastrar produtos primeiro</button></p>'}
-  ${p.recipe.length?`<div class="scroll"><table class="cartoes t-lin"><tr><th>Ingrediente</th><th>Quantidade</th><th>Mercado</th><th class="r">Valor</th><th></th></tr>${lines.items.map((l,n)=>{const i=db.ings.find(x=>x.id===l.ing),x=pick(l,mkt),v=costOf(l,x.price);return`<tr><td>${esc(i?i.name:'Removido')}</td><td>${fmt(l.qty)} ${l.unit}</td><td class="mut">${x.price?esc(x.price.market)+(x.away?' *':''):'—'}</td><td class="r">${v===null?'sem preço':money(v)}</td><td class="r"><button class="btn s" data-a="delLine" data-id="${lines.start+n}" aria-label="Remover ingrediente">×</button></td></tr>`}).join('')}</table></div>${lines.nav}${c.away?`<div class="mut">* ${esc(mkt)} não tem este item; usado o menor preço de outro mercado.</div>`:''}`:'<div class="empty">Escolha um produto acima e informe quanto vai na receita.</div>'}</div>`;
+  <div class="partes">${seletores(p,p.sel,`data-c="sel" data-id="${p.id}"`)}<button class="btn s" data-a="partes">${subs(p).length?'Editar partes':'+ Recheio/sabor ou cobertura'}</button></div>
+  ${db.ings.length?`<form class="form lineform" data-f="line">${partes.length?`<label class="full">Adicionar em<select name="em"><option value="">Receita base</option>${partes.map(x=>opt(x.id,rot(x.tipo)+': '+x.name,ui.em)).join('')}</select></label>`:''}<label>Produto da base<select name="ing" data-c="lineIng">${byName(db.ings).map(i=>opt(i.id,i.name)).join('')}</select></label>${field('Quantidade usada','qty','',dec+' required')}<label>Unidade<select name="unit" id="lu">${unitOpts(byName(db.ings)[0])}</select></label><button class="btn p">Adicionar</button></form>`:'<p><button class="btn p" data-a="goMk">Cadastrar produtos primeiro</button></p>'}
+  ${cheia.length?`<div class="scroll"><table class="cartoes t-lin"><tr><th>Ingrediente</th><th>Quantidade</th><th>Mercado</th><th class="r">Valor</th><th></th></tr>${lines.items.map(({l,id,n,de})=>{const i=db.ings.find(x=>x.id===l.ing),x=pick(l,mkt),v=costOf(l,x.price);return`<tr><td>${esc(i?i.name:'Removido')}${de?` <span class="mut">· ${esc(de)}</span>`:''}</td><td>${fmt(l.qty)} ${l.unit}</td><td class="mut">${x.price?esc(x.price.market)+(x.away?' *':''):'—'}</td><td class="r">${v===null?'sem preço':money(v)}</td><td class="r"><button class="btn s" data-a="delLine" data-id="${id}:${n}" aria-label="Remover ingrediente">×</button></td></tr>`}).join('')}</table></div>${lines.nav}${c.away?`<div class="mut">* ${esc(mkt)} não tem este item; usado o menor preço de outro mercado.</div>`:''}`:'<div class="empty">Escolha um produto acima e informe quanto vai na receita.</div>'}</div>`;
   const right=`<div class="stack"><div class="card"><h3>Ingredientes por mercado</h3>${compare(p)}</div>
     <div class="card dark"><h3>Por unidade · rende ${fmt(c.y)}</h3><div class="line"><span class="mut">Custo</span><b>${money(c.unit)}</b></div><div class="line"><span class="mut">Venda</span><b>${c.price===null?'—':money(c.price)}</b></div></div>
-    <div class="row"><button class="btn" data-a="prep">Modo de preparo${p.prep?' ✓':''}</button><button class="btn p" data-a="goCalc">Ajustar preço</button></div><button class="btn" data-a="exportar">Gerar PDF ou imagem</button></div>`;
+    <div class="row"><button class="btn" data-a="prep">Modo de preparo${temPrep?' ✓':''}</button><button class="btn p" data-a="goCalc">Ajustar preço</button></div><button class="btn" data-a="exportar">Gerar PDF ou imagem</button></div>`;
   return top+`<div class="cols c-rec aberto">${left}${mid}${right}</div>`},
 mk(){
   const top=head('Produtos dos <em>mercados</em>','Sua base de preços. Toque em um valor para editar.');
@@ -499,7 +566,7 @@ dash(){
   return head('Visão <em>geral</em>',`Resumo de ${mon}.`,`<span class="mut">${mon}</span>`)+
   `<div class="grid g4 kpis">${kpi('Saldo do mês',money(i-o-v),'o que sobrou',1)}${kpi('Entradas',money(i),'recebido')}${kpi('Saídas',money(o),'gasto')}${kpi('Investimentos',money(v),'aplicado')}</div>
   <div class="cols c-dash"><div class="card stack"><div class="between"><h2>Últimos 6 meses</h2><div class="legend"><span><b style="background:var(--ac)"></b>Entradas</span><span><b style="background:#c9c9c4"></b>Saídas</span><span><b style="background:repeating-linear-gradient(45deg,var(--ac) 0 2px,#ececE8 2px 4px)"></b>Investimentos</span></div></div><div class="chartbox">${chart()}</div></div>
-  <div class="stack"><div class="card" style="flex:1"><h2>Lucro por unidade</h2>${bars(rank.map(x=>[x.p.name,Math.max(0,x.c.profit),Math.max(.01,rank[0].c.profit)]),'Cadastre receitas para comparar.')}</div>
+  <div class="stack"><div class="card" style="flex:1"><h2>Lucro por unidade</h2>${bars(rank.map(x=>[nomeCheio(x.p),Math.max(0,x.c.profit),Math.max(.01,rank[0].c.profit)]),'Cadastre receitas para comparar.')}</div>
   <div class="card" style="flex:1"><h2>Para onde foi o dinheiro</h2>${bars(cl.map(([nm,val])=>[nm,val,cl[0][1]]),'Sem gastos neste mês.')}</div></div></div>`}
 ,nf(){return window.nuvem?window.nuvem.view():head('Notas <em>fiscais</em>','')+'<div class="card empty"><h2>Sem conexão com o Firebase</h2>Abra o sistema pelo endereço publicado (https).</div>'}
 };
@@ -515,7 +582,7 @@ function costCard(p){const c=calc(p);
   const line=(n,v)=>`<div class="line"><span class="mut">${n}</span><span>${money(v)}</span></div>`;
   return`<div class="card"><h3>Custo da receita</h3>${line('Ingredientes',c.ingr)}${line('Embalagens',c.pack)}${line('Mão de obra',c.labor)}${line('Gás e energia',c.energy)}${line('Custos indiretos',c.over)}
     <div class="line"><b>Custo total</b><b>${money(c.total)}</b></div>
-    ${!p.recipe.length?'<p class="mut" style="margin-top:8px">Sem ingredientes. Abra a receita para adicionar.</p>':''}
+    ${!linhas(p).length?'<p class="mut" style="margin-top:8px">Sem ingredientes. Abra a receita para adicionar.</p>':''}
     ${c.missing?`<p style="margin-top:8px"><b>Atenção:</b> ${c.missing} item(ns) sem preço. O custo está incompleto.</p>`:''}
     ${c.away?`<p class="mut" style="margin-top:8px">${c.away} item(ns) não existem no mercado escolhido e vieram de outro.</p>`:''}</div>
     <div class="row"><button class="btn" data-a="seeRecipe">Ver receita</button><button class="btn p" data-a="sell" ${c.price===null?'disabled':''}>Registrar venda</button></div>`}
@@ -571,7 +638,7 @@ async function desenharReceita(p){
   const floreio=(cy,w)=>{g.save();g.strokeStyle='rgba(92,58,30,.7)';g.lineWidth=2.5;for(const d of[-1,1]){g.beginPath();g.moveTo(PW/2+d*26,cy);g.bezierCurveTo(PW/2+d*w*.3,cy-18,PW/2+d*w*.6,cy+16,PW/2+d*w,cy);g.stroke()}g.translate(PW/2,cy);g.rotate(Math.PI/4);g.fillStyle='#6b4527';g.fillRect(-7,-7,14,14);g.restore()};
   nova();
   g.textAlign='center';g.font=MAO(40);g.fillText('Dessa’s Cake',PW/2,y);y+=96;
-  g.font=MAO(96,700);for(const l of quebrar(g,p.name,PW-260)){g.fillText(l,PW/2,y);y+=92}
+  g.font=MAO(96,700);for(const l of quebrar(g,nomeCheio(p),PW-260)){g.fillText(l,PW/2,y);y+=92}
   floreio(y-40,300);y+=10;
   const info=[`Rende ${fmt(p.yield||1)} ${p.yield===1?'unidade':'unidades'}`];if(p.hours>0)info.push(`Tempo de preparo: ${fmt(p.hours)} h`);
   g.font=MAO(40);g.fillText(info.join('   ·   '),PW/2,y+12);y+=70;
@@ -583,13 +650,15 @@ async function desenharReceita(p){
     g.fillStyle='rgba(214,190,135,.78)';g.rotate(-.09);g.fillRect(-85,-h/2-46,170,44);g.restore()}
   g.textAlign='left';g.fillStyle=TINTA;g.font=MAO(64,700);y+=40;g.fillText('Ingredientes',150,y);y+=58;
   g.font=MAO(44);
-  const itens=p.recipe.map(l=>`${fmt(l.qty)} ${l.unit} de ${db.ings.find(i=>i.id===l.ing)?.name||'ingrediente'}`);
+  const escreve=l=>`${fmt(l.qty)} ${l.unit} de ${db.ings.find(i=>i.id===l.ing)?.name||'ingrediente'}`,ps=escolhidas(p);
+  const itens=[...p.recipe.map(escreve),...ps.flatMap(x=>x.recipe.length?[{titulo:`${x.tipo}: ${x.name}`},...x.recipe.map(escreve)]:[])];
+  const preparo=[p.prep,...ps.filter(x=>x.prep).map(x=>`${x.tipo}: ${x.name}\n${x.prep}`)].filter(Boolean).join('\n\n');
   if(!itens.length)itens.push('A anotar…');
-  for(const it of itens){const antes=paginas.length,ls=quebrar(g,it,(paginas.length===1?larg:PW-300)-36);cabe(ls.length*52);if(paginas.length!==antes)g.font=MAO(44);
+  for(const it of itens){if(it.titulo){cabe(120);g.font=MAO(50,700);y+=10;g.fillText(it.titulo,150,y);y+=58;g.font=MAO(44);continue}const antes=paginas.length,ls=quebrar(g,it,(paginas.length===1?larg:PW-300)-36);cabe(ls.length*52);if(paginas.length!==antes)g.font=MAO(44);
     g.beginPath();g.arc(160,y-13,5,0,7);g.fill();for(const l of ls){g.fillText(l,186,y);y+=52}}
   if(img&&paginas.length===1)y=Math.max(y,topo+560);
-  if(p.prep){y+=34;cabe(170);g.font=MAO(64,700);g.fillText('Modo de preparo',150,y);y+=64;g.font=MAO(44);
-    for(const l of quebrar(g,p.prep,PW-300)){const antes=paginas.length;cabe(54);if(paginas.length!==antes)g.font=MAO(44);g.fillText(l,150,y);y+=54}}
+  if(preparo){y+=34;cabe(170);g.font=MAO(64,700);g.fillText('Modo de preparo',150,y);y+=64;g.font=MAO(44);
+    for(const l of quebrar(g,preparo,PW-300)){const antes=paginas.length;cabe(54);if(paginas.length!==antes)g.font=MAO(44);g.fillText(l,150,y);y+=54}}
   if(y<PH-230){floreio(PH-190,200);g.textAlign='center';g.font=MAO(38);g.fillText('feito com carinho',PW/2,PH-128)}
   return paginas}
 // PDF montado aqui mesmo: uma imagem JPEG por página A4
@@ -638,7 +707,11 @@ function ask(title,body,okText,onOk){const d=$('#dlg');if(d.open){d.onclose=null
 const done=m=>{save();render();if(m)toast(m)};
 
 const actions={
-  sim:()=>{ui.sim=ui.open?[[ui.open,1]]:[];render();scrollTo(0,0)},
+  sim:()=>{ui.feito=null;ui.sim=ui.open?[novaSim(ui.open)]:[];render();scrollTo(0,0)},
+  simMais:b=>{ui.sim.push(novaSim(b.dataset.id));render()},
+  simTira:b=>{ui.sim=ui.sim.filter(x=>x.k!==b.dataset.id);render()},
+  executar,
+  partes:partesDialogo,
   simSair:()=>{ui.sim=null;render()},
   lidaAbrir:b=>{abrirLida(b.dataset.id);scrollTo(0,0)},
   lidaSair:()=>{ui.lida=null;render()},
@@ -670,7 +743,8 @@ const actions={
   edit:b=>{ui.edit={ing:b.dataset.id,price:b.dataset.p,market:b.dataset.m};render()},
   cancel:()=>{ui.edit=null;render()},
   data:()=>{$('#dlg').innerHTML='<form method="dialog"><h2>Seus dados</h2><p class="mut" style="margin:8px 0 16px">Salvos na nuvem, com cópia neste aparelho. Faça backup de vez em quando.</p><div class="row"><button type="button" class="btn p" data-a="backup">Fazer backup</button><button type="button" class="btn" data-a="restore">Restaurar</button><button type="button" class="btn" data-a="wipe">Apagar tudo</button><button class="btn">Fechar</button></div></form>';$('#dlg').onclose=null;$('#dlg').showModal()},
-  prep:()=>{const p=db.prods.find(x=>x.id===ui.open);ask('Modo de preparo',`<p class="mut">${esc(p.name)} · opcional</p><textarea class="prep" maxlength="5000" placeholder="Escreva o passo a passo, se quiser.">${esc(p.prep||'')}</textarea>`,'Salvar',d=>{p.prep=d.querySelector('textarea').value.trim();done('Modo de preparo salvo')})},
+  prep:()=>{const p=db.prods.find(x=>x.id===ui.open),ps=escolhidas(p),caixa=(t,v,id)=>`<label style="margin-top:8px">${t}<textarea class="prep" data-s="${id}" maxlength="5000" placeholder="Escreva o passo a passo, se quiser.">${esc(v||'')}</textarea></label>`;
+    ask('Modo de preparo',`<p class="mut">${esc(nomeCheio(p))} · opcional</p><div style="max-height:56vh;overflow:auto">${caixa(ps.length?'Receita base':'',p.prep,'')}${ps.map(x=>caixa(esc(rot(x.tipo)+': '+x.name),x.prep,x.id)).join('')}</div>`,'Salvar',d=>{d.querySelectorAll('textarea').forEach(t=>{const alvo=t.dataset.s?subs(p).find(x=>x.id===t.dataset.s):p;alvo.prep=t.value.trim()});done('Modo de preparo salvo')})},
   newProd:()=>ask('Nova receita','<label>Nome<input name="n" required maxlength="60" placeholder="Bolo de pote de ninho"></label><label style="margin-top:10px">Quantas unidades rende?<input name="y" inputmode="decimal" value="1"></label><label style="margin-top:10px">Foto da receita (opcional)<input type="file" name="f" accept="image/*"></label>','Criar',d=>{const n=d.querySelector('[name=n]').value.trim();if(!n)return;
     const p={id:uid(),name:n,recipe:[],prep:'',market:'',yield:num(d.querySelector('[name=y]').value)||1,pack:0,hours:0,rate:0,energy:0,over:10,fee:0,mode:'margin',margin:40};db.prods.push(p);ui.prod=ui.open=p.id;ui.q='';ui.tab='rec';done('Receita criada. Agora escolha os ingredientes.');const f=d.querySelector('[name=f]').files[0];if(f)window.nuvem?.porFoto(p.id,f)}),
   open:b=>{ui.open=ui.open===b.dataset.id?null:b.dataset.id;if(ui.open)ui.prod=ui.open;ui.pg.lines=ui.pg.cmp=0;render()},
@@ -685,14 +759,14 @@ const actions={
     $('#troca').onclick=()=>{$('#dlg').close();escolher()};$('#tira').onclick=()=>{$('#dlg').close();window.nuvem?.tirarFoto(p.id)}},
   exportar:()=>exportar(db.prods.find(x=>x.id===ui.open)),
   delProd:b=>ask('Excluir receita?','Ela será apagada com o modo de preparo.','Excluir',()=>{window.nuvem?.tirarFoto(b.dataset.id);db.prods=db.prods.filter(p=>p.id!==b.dataset.id);ui.open=ui.prod=null;done('Receita excluída')}),
-  delLine:b=>{db.prods.find(p=>p.id===ui.open).recipe.splice(+b.dataset.id,1);done()},
-  delIng:b=>{const used=db.prods.filter(p=>p.recipe.some(l=>l.ing===b.dataset.id)).length;
-    ask('Excluir produto da base?',used?`Ele está em ${used} receita(s) e também será retirado delas.`:'Os preços deste produto serão apagados.','Excluir',()=>{db.ings=db.ings.filter(i=>i.id!==b.dataset.id);db.prods.forEach(p=>p.recipe=p.recipe.filter(l=>l.ing!==b.dataset.id));done('Produto excluído')})},
+  delLine:b=>{const p=db.prods.find(p=>p.id===ui.open),[id,n]=b.dataset.id.split(':');(id?subs(p).find(x=>x.id===id):p).recipe.splice(+n,1);done()},
+  delIng:b=>{const used=db.prods.filter(p=>todas(p).some(l=>l.ing===b.dataset.id)).length;
+    ask('Excluir produto da base?',used?`Ele está em ${used} receita(s) e também será retirado delas.`:'Os preços deste produto serão apagados.','Excluir',()=>{db.ings=db.ings.filter(i=>i.id!==b.dataset.id);db.prods.forEach(p=>[p,...subs(p)].forEach(x=>x.recipe=x.recipe.filter(l=>l.ing!==b.dataset.id)));done('Produto excluído')})},
   delPrice:()=>{const e=ui.edit,i=db.ings.find(x=>x.id===e.ing);ask('Remover este preço?','O cálculo passa a usar outro preço cadastrado.','Remover',()=>{i.prices=i.prices.filter(p=>p.id!==e.price);ui.edit=null;done('Preço removido')})},
   type:b=>{ui.type=b.dataset.id;ui.pg.fin=0;render()},
   delFin:b=>ask('Excluir lançamento?','Essa ação não pode ser desfeita.','Excluir',()=>{db.fin=db.fin.filter(f=>f.id!==b.dataset.id);done('Lançamento excluído')}),
   sell:()=>{const p=db.prods.find(x=>x.id===ui.prod),c=calc(p),v=Math.round(c.price*100)/100;
-    ask('Registrar venda?',`Lançar <b>${money(v)}</b> como entrada de hoje: ${esc(p.name)}.`,'Registrar',()=>{db.fin.push({id:uid(),type:'in',desc:p.name,cat:'Vendas',value:v,date:today()});done('Venda registrada nas finanças')})},
+    ask('Registrar venda?',`Lançar <b>${money(v)}</b> como entrada de hoje: ${esc(p.name)}.`,'Registrar',()=>{db.fin.push({id:uid(),type:'in',desc:nomeCheio(p),cat:'Vendas',value:v,date:today()});done('Venda registrada nas finanças')})},
   backup:()=>{const json=JSON.stringify(db);
     ask('Backup dos dados','Baixe o arquivo. Se o download não começar, copie o texto abaixo e guarde.<textarea readonly></textarea>','Baixar arquivo',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download='backup-dessas-cake-'+today()+'.json';document.body.append(a);a.click();a.remove()});
     $('#dlg textarea').value=json},
@@ -724,20 +798,25 @@ document.addEventListener('submit',e=>{const f=e.target.dataset.f;if(!f){if(e.ta
     if(old)Object.assign(old,{qty,unit:v.unit,price,date:today()});else i.prices.push({id:uid(),market,qty,unit:v.unit,price,date:today()});
     ui.edit=null;done(old?'Preço atualizado':'Preço salvo')}
   if(f==='line'){const qty=num(v.qty);if(qty<=0)return toast('Informe a quantidade usada');
-    db.prods.find(p=>p.id===ui.open).recipe.push({ing:v.ing,qty,unit:v.unit});done('Ingrediente adicionado')}
+    const p=db.prods.find(p=>p.id===ui.open),x=subs(p).find(y=>y.id===v.em);ui.em=v.em||'';(x||p).recipe.push({ing:v.ing,qty,unit:v.unit});done('Ingrediente adicionado')}
   if(f==='fin'){const value=num(v.value);if(value<=0||!v.desc.trim())return toast('Informe descrição e valor');
     db.fin.push({id:uid(),type:v.type,desc:v.desc.trim(),cat:v.cat.trim(),value,date:v.date});ui.month=ym(v.date);ui.type='all';done('Lançamento salvo')}
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='q'){ui.q=e.target.value;ui.pg.list=ui.pg.items=ui.pg.est=0;const at=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(at,at);return}
-  if(e.target.closest('#adj')&&e.target.name!=='mode'){const p=db.prods.find(x=>x.id===ui.prod);p[e.target.name]=Math.max(0,num(e.target.value));save();$('#rprice').innerHTML=priceCard(p);$('#rcost').innerHTML=costCard(p)}
+  if(e.target.closest('#adj')&&e.target.name&&e.target.name!=='mode'){const p=db.prods.find(x=>x.id===ui.prod);p[e.target.name]=Math.max(0,num(e.target.value));save();$('#rprice').innerHTML=priceCard(p);$('#rcost').innerHTML=costCard(p)}
 });
 document.addEventListener('input',e=>{const t=e.target;
-  if(t.dataset.vezes&&ui.sim){const s=ui.sim.find(x=>x[0]===t.dataset.vezes);if(s){s[1]=Math.max(0,num(t.value));$('#simres').innerHTML=resultadoSim()}}
+  if(t.dataset.vezes&&ui.sim){const s=ui.sim.find(x=>x.k===t.dataset.vezes);if(s){s.vezes=Math.max(0,num(t.value));ui.feito=null;$('#simres').innerHTML=resultadoSim()}}
   if(t.dataset.r&&ui.lida){const alvo=t.dataset.k===undefined?ui.lida:ui.lida.items[+t.dataset.k];alvo[t.dataset.r]=t.type==='checkbox'?t.checked:t.value}
 });
 document.addEventListener('change',e=>{const c=e.target.dataset.c;
-  if(c==='simSel'){const id=e.target.dataset.id;ui.sim=ui.sim.filter(x=>x[0]!==id);if(e.target.checked)ui.sim.push([id,1]);const y=$('.c-sim .rola').scrollTop;render();$('.c-sim .rola').scrollTop=y}
+  const rolagem=()=>{const y=$('.c-sim .rola').scrollTop;render();$('.c-sim .rola').scrollTop=y};
+  if(c==='simSel'){const id=e.target.dataset.id;ui.feito=null;ui.sim=ui.sim.filter(x=>x.id!==id);if(e.target.checked)ui.sim.push(novaSim(id));rolagem()}
+  if(c==='simTipo'){const x=ui.sim.find(y=>y.k===e.target.dataset.k);x.sel={...x.sel,[e.target.dataset.tipo]:e.target.value};rolagem()}
+  if(c==='sel'){const p=db.prods.find(x=>x.id===e.target.dataset.id);p.sel={...p.sel,[e.target.dataset.tipo]:e.target.value};ui.pg.lines=ui.pg.cmp=0;done()}
+  if(c==='lidaTipo'){const d=ui.lida;d.tipo=e.target.value;if(d.tipo){d.target='';if(!d.pai){const b=db.prods.find(p=>semAcento(d.name).startsWith(semAcento(p.name)+' de '));if(b){d.pai=b.name;d.name=d.name.slice(b.name.length+4).replace(/^./,z=>z.toUpperCase())}}}render()}
+  if(e.target.dataset.r==='pai'&&ui.lida)$('#dentro').innerHTML=dentroDe();
   if(c==='lidaAlvo'){const p=db.prods.find(x=>x.id===e.target.value);ui.lida.target=e.target.value;if(p)ui.lida.name=p.name;render()}
   if(c==='pickProd'){ui.prod=e.target.value;ui.pg.cmp=0;render()}
   if(c==='pickMk'){db.prods.find(x=>x.id===ui.prod).market=e.target.value;done()}
@@ -880,7 +959,7 @@ document.addEventListener('change',async e=>{
   try{
     const imgs=[];for(const a of arquivos)imgs.push(await F.abrirArquivo(a));
     const conhecidos=db.ings.map(i=>({nome:i.name,medida:{m:'g',v:'ml',u:'un'}[famDe(i)]||''}));
-    const lista=R.montarReceitas(await R.lerReceitas(imgs.map(i=>F.reduzir(i,2200,.85)),conhecidos));
+    const lista=R.montarReceitas(await R.lerReceitas(imgs.map(i=>F.reduzir(i,2200,.85)),conhecidos,undefined,undefined,db.prods.map(p=>p.name)));
     if(!lista.length)toast('Não encontrei uma receita nessa foto');
     else{lista.forEach(r=>R.gravarLida(r).catch(()=>toast('Não foi possível salvar a leitura')));toast('Receita lida. Toque nela para conferir.')}
   }catch(err){toast('Falha na leitura: '+(err.message||err).slice(0,140))}
@@ -910,7 +989,7 @@ async function porFoto(id,arquivo){
     p.img=Date.now();fotos[id]={v:p.img,url,pronto:Promise.resolve(url)};save();render();
   }catch(e){toast('Não consegui abrir essa imagem. Tente uma foto em JPG ou PNG.')}}
 function tirarFoto(id){const p=db.prods.find(x=>x.id===id);delete fotos[id];if(!p?.img)return;delete p.img;F.gravarFoto('rec-'+id,[]).catch(()=>{});save();render()}
-window.nuvem={lidas:()=>lidas,lendoReceita:()=>lendoRec,apagarLida(id){lidas=lidas.filter(r=>r.id!==id);R.apagarLida(id).catch(()=>toast('Não foi possível excluir'))},
+window.nuvem={renomearPai(de,para){lidas.filter(r=>r.pertence&&semAcento(r.pertence)===semAcento(de)).forEach(r=>{r.pertence=para;R.gravarLida({...r}).catch(()=>{})})},lidas:()=>lidas,lendoReceita:()=>lendoRec,apagarLida(id){lidas=lidas.filter(r=>r.id!==id);R.apagarLida(id).catch(()=>toast('Não foi possível excluir'))},
   paraEstoque:()=>notas.filter(n=>n.status==='lancada'&&!n.estoque).sort((a,b)=>b.criada-a.criada),
   marcarEstoque(id,v){enviar(); /* grava o estoque antes de tirar o card */const n=notas.find(x=>x.id===id);if(!n)return;const m={...n,estoque:v};notas=notas.map(x=>x.id===id?m:x);F.gravarNota(m).catch(()=>toast('Não foi possível atualizar a nota'))},porFoto,tirarFoto,foto:p=>buscar(p).url,esperarFoto:p=>{const f=buscar(p);return f.url?f.url:f.pronto},salvar(){if(!pronto)return;clearTimeout(timer);timer=setTimeout(enviar,800)},view,fechar(){draft=null}};
 if(['nf','est','rec'].includes(ui.tab))render();
