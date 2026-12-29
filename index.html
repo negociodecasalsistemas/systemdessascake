@@ -326,6 +326,12 @@ const subs=p=>p.subs||[];
 function escolhidas(p,sel=p.sel||{}){const c=TIPOS.map(t=>subs(p).find(x=>x.id===sel[t]&&x.tipo===t)).filter(Boolean);return c}
 const linhas=(p,sel)=>[...p.recipe,...escolhidas(p,sel).flatMap(x=>x.recipe)];
 const todas=p=>[...p.recipe,...subs(p).flatMap(x=>x.recipe)];
+// rendimento: p.yield é o total; cada parte pode dizer quanto rende dele (vazio = o total)
+const totalDe=p=>p.yield>0?p.yield:1;
+function rende(p,sel){const l=escolhidas(p,sel).filter(x=>x.tipo!=='Cobertura'&&x.yield>0);return l.length?Math.min(...l.map(x=>x.yield)):totalDe(p)}
+// ingredientes na proporção das unidades feitas: a base divide pelo total, a parte pelo rendimento dela
+function usados(p,sel){const n=rende(p,sel),prop=(l,de)=>({...l,qty:l.qty*n/de});
+  return[...p.recipe.map(l=>prop(l,totalDe(p))),...escolhidas(p,sel).flatMap(x=>x.recipe.map(l=>prop(l,x.yield>0?x.yield:totalDe(p))))]}
 const nomeCheio=(p,sel)=>[p.name,...escolhidas(p,sel).map(x=>x.name)].join(' · ');
 function seletores(p,sel,attr){const c=escolhidas(p,sel);return TIPOS.map(t=>{const l=subs(p).filter(x=>x.tipo===t);
   return l.length?`<label>${t}<select ${attr} data-tipo="${t}"><option value="">Nenhum</option>${l.map(x=>opt(x.id,x.name,c.find(y=>y.tipo===t)?.id)).join('')}</select></label>`:''}).join('')}
@@ -345,8 +351,8 @@ function pick(l,market){const i=db.ings.find(x=>x.id===l.ing);if(!i)return{price
 const costOf=(l,p)=>p?l.qty*UNITS[l.unit][1]*perBase(p):null;
 const marketOf=p=>markets().find(m=>p.market&&norm(m)===norm(p.market))||'';
 function calc(p,market=marketOf(p)){
-  let ingr=0,missing=0,away=0;linhas(p).filter(l=>!agua(l.ing)).forEach(l=>{const x=pick(l,market),c=costOf(l,x.price);if(x.away)away++;c===null?missing++:ingr+=c});
-  const y=p.yield>0?p.yield:1, labor=p.hours*(db.cfg.rate||0), pack=p.pack*y;
+  let ingr=0,missing=0,away=0;usados(p,p.sel).filter(l=>!agua(l.ing)).forEach(l=>{const x=pick(l,market),c=costOf(l,x.price);if(x.away)away++;c===null?missing++:ingr+=c});
+  const y=rende(p,p.sel), labor=p.hours*(db.cfg.rate||0)*y/totalDe(p), pack=p.pack*y;
   const base=ingr+labor+pack, over=base*p.over/100, total=base+over, unit=total/y, m=p.margin/100;
   let price=null;
   if(p.mode==='margin'){if(1-m>0.001)price=unit/(1-m)}else price=unit*(1+m);
@@ -369,7 +375,7 @@ function simular(sim){
   const resto={},total={},receitas=[];
   for(const e of sim){
     const p=db.prods.find(x=>x.id===e.id);if(!p||!(e.vezes>0))continue;
-    const precisa={},usadas=linhas(p,e.sel).filter(l=>!agua(l.ing));
+    const precisa={},usadas=usados(p,e.sel).filter(l=>!agua(l.ing));
     usadas.forEach(l=>{const f=UNITS[l.unit][0],k=l.ing+'|'+f;precisa[k]=(precisa[k]||0)+l.qty*UNITS[l.unit][1]*e.vezes});
     const falta=[];
     for(const[k,q]of Object.entries(precisa)){
@@ -404,7 +410,7 @@ function executar(){
   if(!ls.length)return toast('Marque pelo menos uma receita com ingredientes');
   const faltam=ls.filter(l=>l.falta);
   const feitos=()=>ui.sim.flatMap(e=>{const p=db.prods.find(x=>x.id===e.id);if(!p||!(e.vezes>0)||!linhas(p,e.sel).length)return[];
-    return[{p,k:chaveDe(p,e.sel||p.sel||{}),q:Math.round((p.yield>0?p.yield:1)*e.vezes*100)/100}]});
+    return[{p,k:chaveDe(p,e.sel||p.sel||{}),q:Math.round(rende(p,e.sel)*e.vezes*100)/100}]});
   const entram=`<p style="margin-top:10px"><b>Entram em produtos prontos:</b><br>${feitos().map(f=>`${esc(nomePronto(f.p,f.k))}: +${fmt(f.q)} un.`).join('<br>')}</p>`;
   ask(faltam.length?'Está faltando ingrediente':'Executar receita?',
     `<div style="max-height:46vh;overflow:auto"><p>${receitas.map(r=>`${esc(r.nome)} × ${fmt(r.vezes)}`).join('<br>')}</p>${faltam.length?`<div class="neg" style="margin-top:12px">${faltam.map(l=>`<div class="line"><span>${esc(l.name)}${l.outra?' (estoque em outra medida, será zerado)':''}</span><b>falta ${medida(l.falta,l.f)}</b></div>`).join('')}</div><p class="mut" style="margin-top:10px">Se continuar, esses itens ficam zerados no estoque. Nada é acrescentado.</p>`:'<p class="mut" style="margin-top:10px">Os ingredientes saem do estoque.</p>'}${entram}</div>`,
@@ -433,7 +439,7 @@ function juntarPartes(p,lista){
   const unicas=[],troca={};
   for(const x of lista){const y=unicas.find(u=>u.tipo===x.tipo&&semAcento(u.name)===semAcento(x.name));
     if(!y){unicas.push(x);continue}
-    y.recipe.push(...x.recipe);y.prep=[y.prep,x.prep].filter(Boolean).join('\n\n');troca[x.id]=y.id}
+    y.recipe.push(...x.recipe);if(!y.yield&&x.yield)y.yield=x.yield;y.prep=[y.prep,x.prep].filter(Boolean).join('\n\n');troca[x.id]=y.id}
   p.subs=unicas;
   const sel={...p.sel};
   for(const x of unicas)if(Object.values(troca).includes(x.id)||unicas.filter(u=>u.tipo===x.tipo).length===1)sel[x.tipo]=x.id;
@@ -506,16 +512,16 @@ function salvarLida(){
     if(ja&&ja!==f)return toast(`"${i.name}" é medido em ${nomeFam(ja)}`);
     fam[k]=f}
   const recipe=itens.map(i=>{let g=produtoDe(i.name);if(!g)db.ings.push(g={id:uid(),name:i.name.trim(),prices:[]});return{ing:g.id,qty:num(i.qty),unit:i.unit}});
-  let p=d.tipo?achaReceita(pai):db.prods.find(x=>x.id===d.target);const nova=!p,rende=num(d.yield);
+  let p=d.tipo?achaReceita(pai):db.prods.find(x=>x.id===d.target);const nova=!p,quanto=num(d.yield);
   if(nova)db.prods.push(p=receitaNova(d.tipo?pai:nome));
   if(d.tipo){
     let x=subs(p).find(y=>y.tipo===d.tipo&&semAcento(y.name)===semAcento(nome));
     if(!x)(p.subs=subs(p)).push(x={id:uid(),name:nome,tipo:d.tipo,pai:null,recipe:[],prep:''});
-    x.recipe=recipe;if(d.prep.trim())x.prep=d.prep.trim();
+    x.recipe=recipe;if(d.prep.trim())x.prep=d.prep.trim();if(quanto>0)x.yield=quanto;
     p.sel={...p.sel,[x.tipo]:x.id};
   }else{Object.assign(p,{name:nome,recipe});if(d.prep.trim())p.prep=d.prep.trim()
     if(d.original&&d.original!==nome)window.nuvem?.renomearPai(d.original,nome)}
-  if(rende>0)p.yield=rende;
+  if(quanto>0&&(!d.tipo||nova))p.yield=quanto;
   ui.lida=null;ui.prod=ui.open=p.id;ui.q='';save();window.nuvem?.apagarLida(d.id);render();toast(d.tipo?`Salvo em ${p.name}`:nova?'Receita salva':'Receita atualizada')}
 
 /* ---------- produtos prontos (para venda) ---------- */
@@ -592,13 +598,14 @@ calc(){
       <label>Comprando em<select data-c="pickMk">${opt('','Menor preço de cada item',marketOf(p))}${markets().map(m=>opt(m,m,marketOf(p))).join('')}</select></label>
       ${seletores(p,p.sel,`data-c="sel" data-id="${p.id}"`)}
       </div><div class="card form two ajustes">
-      ${field('Rendimento (unidades)','yield',fmt(p.yield),dec)}
+      ${field(subs(p).length?'Rendimento total (un.)':'Rendimento (unidades)','yield',fmt(p.yield),dec)}
+      ${escolhidas(p).map(x=>`<label>Rende de ${esc(x.name)}<input name="parte" data-parte="${x.id}" value="${x.yield>0?fmt(x.yield):''}" placeholder="o total" ${dec}></label>`).join('')}
       ${field('Embalagem por unid. (R$)','pack',fmt(p.pack),dec)}
       ${field('Tempo de preparo (h)','hours',fmt(p.hours),dec)}
       ${field('Valor da sua hora (R$, todas)','rate',fmt(db.cfg.rate||0),dec)}
       ${field('Custos indiretos (%)','over',fmt(p.over),dec)}
       <label>Forma de lucro<select name="mode">${opt('margin','Margem na venda',p.mode)}${opt('markup','Sobre o custo',p.mode)}</select></label>
-      <div class="full">${field(p.mode==='margin'?'Margem desejada (%)':'Acréscimo desejado (%)','margin',fmt(p.margin),dec)}</div>
+      ${field(p.mode==='margin'?'Margem desejada (%)':'Acréscimo desejado (%)','margin',fmt(p.margin),dec)}
     </div></form>
     <div class="stack" id="rprice">${priceCard(p)}</div>
     <div class="stack" id="rcost">${costCard(p)}</div></div>`},
@@ -948,7 +955,7 @@ document.addEventListener('submit',e=>{const f=e.target.dataset.f;if(!f){if(e.ta
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='q'){ui.q=e.target.value;ui.pg.list=ui.pg.items=ui.pg.est=0;const at=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(at,at);return}
-  if(e.target.closest('#adj')&&e.target.name&&e.target.name!=='mode'){const p=db.prods.find(x=>x.id===ui.prod);(e.target.name==='rate'?db.cfg:p)[e.target.name]=Math.max(0,num(e.target.value));save();$('#rprice').innerHTML=priceCard(p);$('#rcost').innerHTML=costCard(p)}
+  if(e.target.closest('#adj')&&e.target.name&&e.target.name!=='mode'){const p=db.prods.find(x=>x.id===ui.prod);const v=Math.max(0,num(e.target.value)),x=subs(p).find(y=>y.id===e.target.dataset.parte);if(x){if(v)x.yield=v;else delete x.yield}else(e.target.name==='rate'?db.cfg:p)[e.target.name]=v;save();$('#rprice').innerHTML=priceCard(p);$('#rcost').innerHTML=costCard(p)}
 });
 document.addEventListener('input',e=>{const t=e.target;
   if(t.closest('[data-f=fin]')&&['qtd','desc','cat','value','date','type'].includes(t.name)){const v=ui.vd||(ui.vd={}),n=t.name==='qtd'?'q':t.name;v[n]=t.value;
