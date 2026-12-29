@@ -136,10 +136,12 @@ input[type=file]::file-selector-button{font:600 12.5px var(--sans);color:var(--o
 .sl{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.sl span{display:block;font-size:12px;color:var(--mut)}.sl>b{text-align:right;white-space:nowrap}
 .sl.neg{background:#fdecee;border-radius:10px;padding:8px 10px;margin-top:4px}.sl.neg span{color:#c81e32}
 .sr{padding:8px 0;border-bottom:1px solid var(--shade)}
-.partes{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.partes label{flex:1;min-width:120px;max-width:200px}.partes .btn{margin-bottom:3px}
+.partes{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.filtro{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.filtro>span{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--mut);font-weight:600;min-width:78px}
+.chip{font:600 12.5px var(--sans);color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:99px;padding:5px 14px;cursor:pointer}.chip:hover{border-color:var(--soft)}
+.chip.on{background:var(--black);color:var(--on);border-color:var(--edge);box-shadow:var(--glow)}
 .simlinha{display:flex;gap:6px;flex-wrap:wrap;align-items:end;width:100%}.simlinha label:not(.vezes){flex:1;min-width:96px;display:block;font-size:11px;color:var(--mut)}.simlinha select{margin-top:2px;padding:4px 6px}
-.pt{display:grid;grid-template-columns:1.3fr 1fr 1.2fr auto;gap:6px;align-items:center;margin-top:8px}.pt input,.pt select{margin:0;padding:6px 8px}.pt .ex{display:flex;gap:4px;align-items:center;margin:0}.pt .ex input{width:auto}
-@media(max-width:520px){.pt{grid-template-columns:1fr 1fr}.pt input[name=nome]{grid-column:1/-1}}
+.pt{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:8px}.pt input,.pt select{margin:0;padding:8px 10px}
 .lidas{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .il{display:grid;grid-template-columns:auto 72px 70px minmax(0,1fr);gap:4px 8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--shade)}.il input,.il select{margin:0}.il small{grid-column:2/-1;font-size:11.5px;color:var(--mut)}
 .itens input.qtd{display:inline-block;width:56px;text-align:right}
@@ -284,15 +286,18 @@ function valid(d){if(!d||!['ings','prods','fin'].every(k=>Array.isArray(d[k])))r
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._);t._=setTimeout(()=>t.classList.remove('on'),2600)}
 
 /* ---------- partes da receita (recheio, sabor, cobertura) ---------- */
-const TIPOS=['Recheio','Cobertura'];
-const rot=t=>t==='Cobertura'?'Cobertura':'Recheio / sabor';
+const TIPOS=['Recheio','Sabor','Cobertura'];
 const subs=p=>p.subs||[];
-function escolhidas(p,sel=p.sel||{}){const c=TIPOS.map(t=>subs(p).find(x=>x.id===sel[t]&&x.tipo===t)).filter(Boolean);return c.filter(x=>!x.pai||c.some(y=>y.id===x.pai))}
+function escolhidas(p,sel=p.sel||{}){const c=TIPOS.map(t=>subs(p).find(x=>x.id===sel[t]&&x.tipo===t)).filter(Boolean);return c}
 const linhas=(p,sel)=>[...p.recipe,...escolhidas(p,sel).flatMap(x=>x.recipe)];
 const todas=p=>[...p.recipe,...subs(p).flatMap(x=>x.recipe)];
 const nomeCheio=(p,sel)=>[p.name,...escolhidas(p,sel).map(x=>x.name)].join(' · ');
-function seletores(p,sel,attr){const c=escolhidas(p,sel);return TIPOS.map(t=>{const l=subs(p).filter(x=>x.tipo===t&&(!x.pai||c.some(y=>y.id===x.pai)));
-  return l.length?`<label>${rot(t)}<select ${attr} data-tipo="${t}"><option value="">Nenhum</option>${l.map(x=>opt(x.id,x.name,c.find(y=>y.tipo===t)?.id)).join('')}</select></label>`:''}).join('')}
+function seletores(p,sel,attr){const c=escolhidas(p,sel);return TIPOS.map(t=>{const l=subs(p).filter(x=>x.tipo===t);
+  return l.length?`<label>${t}<select ${attr} data-tipo="${t}"><option value="">Nenhum</option>${l.map(x=>opt(x.id,x.name,c.find(y=>y.tipo===t)?.id)).join('')}</select></label>`:''}).join('')}
+
+// botões de filtro na tela da receita
+function filtros(p){const c=escolhidas(p);return TIPOS.map(t=>{const l=subs(p).filter(x=>x.tipo===t);
+  return l.length?`<div class="filtro"><span>${t}</span>${l.map(x=>{const on=c.includes(x);return`<button type="button" class="chip ${on?'on':''}" aria-pressed="${on}" data-a="chip" data-id="${p.id}" data-s="${x.id}">${esc(x.name)}</button>`}).join('')}</div>`:''}).join('')}
 
 /* ---------- cálculo ---------- */
 const perBase=p=>p.price/(p.qty*UNITS[p.unit][1]);
@@ -366,16 +371,17 @@ function executar(){
       agora.linhas.forEach(l=>{const i=db.ings.find(x=>x.id===l.ing);if(!i||i.stock?.f!==l.f)return;const q=Math.round(l.sobra*1000)/1000;i.stock={q,f:l.f};sobras.push({name:i.name,q,f:l.f})});
       ui.feito={nomes:agora.receitas.map(r=>`${esc(r.nome)} × ${fmt(r.vezes)}`).join(' · '),sobras};ui.sim=[];done('Produção executada. Estoque atualizado.')})}
 function partesDialogo(){
-  const p=db.prods.find(x=>x.id===ui.open),linha=x=>{const id=x?.id||'novo';return`<div class="pt" data-s="${id}"><input name="nome" maxlength="50" value="${esc(x?.name||'')}" placeholder="${x?'Nome':'Nova parte (ex.: Frango)'}" aria-label="Nome"><select name="tipo" aria-label="Tipo">${TIPOS.map(t=>opt(t,rot(t),x?.tipo)).join('')}</select><select name="pai" aria-label="Dentro de"><option value="">Para qualquer um</option>${subs(p).filter(y=>y.id!==id&&y.tipo==='Recheio').map(y=>opt(y.id,'Só para '+y.name,x?.pai)).join('')}</select>${x?'<label class="ex"><input type="checkbox" name="ex"> excluir</label>':''}</div>`};
-  ask('Partes de '+esc(p.name),`<p class="mut">Recheios (ou sabores) e coberturas. Os ingredientes de cada parte você adiciona na tela da receita.</p><div style="max-height:48vh;overflow:auto">${subs(p).map(linha).join('')}${linha()}</div>`,'Salvar',d=>{
-    const lista=[...subs(p)],fora=new Set();
-    d.querySelectorAll('.pt').forEach(el=>{const v=n=>el.querySelector(`[name=${n}]`),nome=v('nome').value.trim();
-      if(el.dataset.s==='novo'){if(nome){const x={id:uid(),name:nome,tipo:v('tipo').value,pai:v('pai').value||null,recipe:[],prep:''};lista.push(x);p.sel={...p.sel,[x.tipo]:x.id}}return}
-      const x=lista.find(y=>y.id===el.dataset.s);if(v('ex').checked)return fora.add(x.id);
-      x.name=nome||x.name;x.tipo=v('tipo').value;x.pai=v('pai').value||null});
-    p.subs=lista.filter(x=>!fora.has(x.id));
-    p.subs.forEach(x=>{const pai=p.subs.find(y=>y.id===x.pai);if(!pai||x.tipo!=='Cobertura'||pai.tipo!=='Recheio')x.pai=null});
-    done('Partes salvas')})}
+  const p=db.prods.find(x=>x.id===ui.open),linha=(x,tipo)=>`<div class="pt" data-s="${x?.id||''}"><select aria-label="Tipo">${TIPOS.map(t=>opt(t,t,x?x.tipo:tipo)).join('')}</select><input maxlength="50" value="${esc(x?.name||'')}" placeholder="Nome (ex.: ${tipo==='Cobertura'?'Morango':tipo==='Sabor'?'Uva':'Frango'})" aria-label="Nome"><button type="button" class="btn s" data-tira aria-label="Remover">×</button></div>`;
+  ask('Partes de '+esc(p.name),`<div id="pts">${subs(p).length?subs(p).map(x=>linha(x,x.tipo)).join(''):linha(null,'Recheio')}</div><button type="button" class="btn s" id="mais" style="margin-top:10px">+ Adicionar</button>`,'Salvar',d=>{
+    const lista=[];
+    d.querySelectorAll('.pt').forEach(el=>{const nome=el.querySelector('input').value.trim(),tipo=el.querySelector('select').value,x=subs(p).find(y=>y.id===el.dataset.s);
+      if(x){Object.assign(x,{name:nome||x.name,tipo,pai:null});lista.push(x)}
+      else if(nome){const n={id:uid(),name:nome,tipo,pai:null,recipe:[],prep:''};lista.push(n);p.sel={...p.sel,[tipo]:n.id};ui.em=n.id}});
+    p.subs=lista;ui.pg.lines=0;done('Partes salvas')});
+  const caixa=$('#pts');
+  $('#mais').onclick=()=>{const usados=[...caixa.querySelectorAll('select')].map(e=>e.value);caixa.insertAdjacentHTML('beforeend',linha(null,TIPOS.find(t=>!usados.includes(t))||usados.at(-1)||'Recheio'));caixa.lastElementChild.querySelector('input').focus()};
+  caixa.onclick=e=>{const b=e.target.closest('[data-tira]');if(!b)return;const el=b.closest('.pt'),x=subs(p).find(y=>y.id===el.dataset.s);
+    if(!x||!x.recipe.length||confirm(`Remover "${x.name}" e os ingredientes dela?`))el.remove()}}
 
 /* ---------- receita escaneada ---------- */
 const achaReceita=nome=>db.prods.find(p=>semAcento(p.name)===semAcento(nome));
@@ -385,21 +391,17 @@ function abrirLida(id){const r=window.nuvem?.lidas().find(x=>x.id===id);if(!r)re
     const base=db.prods.find(p=>semAcento(nome).startsWith(semAcento(p.name)+' de '));
     if(base){tipo='Recheio';pai=base.name;nome=nome.slice(base.name.length+4).replace(/^./,c=>c.toUpperCase())}}
   const igual=!tipo&&achaReceita(nome);
-  ui.lida={id,original:r.name||'',tipo,pai:achaReceita(pai)?.name||pai,sobre:r.sobre||'',target:igual?igual.id:'',name:igual?igual.name:nome,yield:r.yield?fmt(r.yield):'',prep:r.prep||'',
+  ui.lida={id,original:r.name||'',tipo,pai:achaReceita(pai)?.name||pai,target:igual?igual.id:'',name:igual?igual.name:nome,yield:r.yield?fmt(r.yield):'',prep:r.prep||'',
     items:r.items.map(i=>({use:i.qty>0,name:produtoDe(i.name)?.name||i.name,qty:i.qty?fmt(i.qty):'',unit:UNITS[i.unit]?i.unit:'un',raw:i.raw||'',approx:i.approx}))};
   render()}
-function dentroDe(){const d=ui.lida;if(d.tipo!=='Cobertura')return'';const p=achaReceita(d.pai),l=(p?subs(p):[]).filter(x=>x.tipo==='Recheio').map(x=>x.name);
-  const atual=l.find(n=>semAcento(n)===semAcento(d.sobre));if(atual)d.sobre=atual;else if(d.sobre)l.push(d.sobre);
-  return l.length?`<label class="full">Só para um recheio ou sabor?<select data-r="sobre"><option value="">Não, serve para qualquer um</option>${l.map(n=>opt(n,'Só para '+n,d.sobre)).join('')}</select></label>`:''}
 function telaLida(){
   const d=ui.lida,parte=!!d.tipo,alvo=parte?achaReceita(d.pai):db.prods.find(p=>p.id===d.target);
   return head('Conferir <em>receita</em>','Compare com o papel antes de salvar.','<button class="btn" data-a="lidaSair">← Voltar</button>')+
   `<div class="cols c-nf"><div class="card"><div class="form two">
-    <label class="full">O que é?<select data-c="lidaTipo">${opt('','Receita (ou massa)',d.tipo)}${TIPOS.map(t=>opt(t,rot(t),d.tipo)).join('')}</select></label>
+    <label class="full">O que é?<select data-c="lidaTipo">${opt('','Receita (ou massa)',d.tipo)}${TIPOS.map(t=>opt(t,t,d.tipo)).join('')}</select></label>
     ${parte?`<label class="full">De qual receita é?<input data-r="pai" list="dlRec" maxlength="60" value="${esc(d.pai)}" placeholder="Escolha ou escreva (ex.: Coxinha)"></label><datalist id="dlRec">${byName(db.prods).map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist>`
       :`<label class="full">Salvar como<select data-c="lidaAlvo">${opt('','Receita nova',d.target)}${byName(db.prods).map(p=>opt(p.id,'Atualizar: '+p.name,d.target)).join('')}</select></label>`}
-    <label class="full">${parte?(d.tipo==='Cobertura'?'Nome da cobertura':'Nome do recheio ou sabor'):'Nome da receita'}<input data-r="name" maxlength="60" value="${esc(d.name)}" placeholder="${parte?'Ex.: '+(d.tipo==='Cobertura'?'Morango':'Frango'):'Dê um nome'}"></label>
-    <div class="full" id="dentro">${parte?dentroDe():''}</div>
+    <label class="full">${parte?(d.tipo==='Cobertura'?'Nome da cobertura':'Nome do '+d.tipo.toLowerCase()):'Nome da receita'}<input data-r="name" maxlength="60" value="${esc(d.name)}" placeholder="${parte?'Ex.: '+(d.tipo==='Cobertura'?'Morango':d.tipo==='Sabor'?'Uva':'Frango'):'Dê um nome'}"></label>
     <label class="full">Quanto rende (unidades)<input data-r="yield" value="${esc(d.yield)}" ${dec} placeholder="${alvo?fmt(alvo.yield):'Ex.: 30'}"></label></div>
     <p class="mut" style="margin-top:8px">${parte?'Se essa receita não existir, ela é criada. Uma parte com o mesmo nome é atualizada.':alvo?'Os ingredientes da receita serão trocados por estes. Partes, preço, lucro e foto continuam.':''}</p>
     <div class="row" style="margin-top:12px"><button class="btn p" data-a="lidaSalvar">${!parte&&alvo?'Atualizar receita':'Salvar'}</button><button class="btn" data-a="lidaExcluir">Descartar</button></div></div>
@@ -423,14 +425,10 @@ function salvarLida(){
   let p=d.tipo?achaReceita(pai):db.prods.find(x=>x.id===d.target);const nova=!p,rende=num(d.yield);
   if(nova)db.prods.push(p=receitaNova(d.tipo?pai:nome));
   if(d.tipo){
-    let acima=null;
-    if(d.tipo==='Cobertura'&&d.sobre){acima=subs(p).find(y=>y.tipo==='Recheio'&&semAcento(y.name)===semAcento(d.sobre));
-      if(!acima)(p.subs=subs(p)).push(acima={id:uid(),name:d.sobre,tipo:'Recheio',pai:null,recipe:[],prep:''})}
-    const dentro=acima?.id||null;
-    let x=subs(p).find(y=>y.tipo===d.tipo&&(y.pai||null)===dentro&&semAcento(y.name)===semAcento(nome));
-    if(!x)(p.subs=subs(p)).push(x={id:uid(),name:nome,tipo:d.tipo,pai:dentro,recipe:[],prep:''});
+    let x=subs(p).find(y=>y.tipo===d.tipo&&semAcento(y.name)===semAcento(nome));
+    if(!x)(p.subs=subs(p)).push(x={id:uid(),name:nome,tipo:d.tipo,pai:null,recipe:[],prep:''});
     x.recipe=recipe;if(d.prep.trim())x.prep=d.prep.trim();
-    p.sel={...p.sel,[x.tipo]:x.id,...(acima?{[acima.tipo]:acima.id}:{})};
+    p.sel={...p.sel,[x.tipo]:x.id};
   }else{Object.assign(p,{name:nome,recipe});if(d.prep.trim())p.prep=d.prep.trim()
     if(d.original&&d.original!==nome)window.nuvem?.renomearPai(d.original,nome)}
   if(rende>0)p.yield=rende;
@@ -495,7 +493,7 @@ rec(){
   if(ui.sim)return telaSim();
   const lidas=window.nuvem?.lidas()||[];
   const top=head('Suas <em>receitas</em>','Cadastre uma vez. Os valores acompanham os preços dos mercados.',`${db.prods.length?'<button class="btn" data-a="sim">Simular produção</button><button class="btn p" data-a="sim">Executar</button>':''}<label class="btn">${window.nuvem?.lendoReceita()?'Lendo…':'Enviar foto de receita'}<input type="file" id="recFile" accept="image/*" multiple hidden></label><button class="btn p" data-a="newProd">+ Nova receita</button>`)+
-    (lidas.length?`<div class="lidas"><h3>Receitas escaneadas a conferir (${lidas.length})</h3>${lidas.map(r=>`<button class="btn s" data-a="lidaAbrir" data-id="${r.id}">${TIPOS.includes(r.tipo)?rot(r.tipo)+': ':''}${esc(r.name||'Sem nome')} · ${r.items.length} itens</button>`).join('')}</div>`:'');
+    (lidas.length?`<div class="lidas"><h3>Receitas escaneadas a conferir (${lidas.length})</h3>${lidas.map(r=>`<button class="btn s" data-a="lidaAbrir" data-id="${r.id}">${TIPOS.includes(r.tipo)?r.tipo+': ':''}${esc(r.name||'Sem nome')} · ${r.items.length} itens</button>`).join('')}</div>`:'');
   if(!db.prods.length)return top+`<div class="card empty"><h2>Nenhuma receita ainda</h2>Crie a primeira e escolha os ingredientes na sua base de produtos.</div>`;
   const q=norm(ui.q),p=db.prods.find(x=>x.id===ui.open);
   const list=page('list',byName(db.prods).filter(x=>norm(x.name).includes(q)),fit(270,43));
@@ -503,10 +501,10 @@ rec(){
     <div class="list">${list.items.map(x=>`<button class="item ${p&&p.id===x.id?'on':''}" data-a="open" data-id="${x.id}">${esc(x.name)}<span>${subs(x).length?`<small>${subs(x).length} parte${subs(x).length>1?'s':''}</small> `:''}›</span></button>`).join('')}</div>${list.nav}</div>`;
   if(!p)return top+`<div class="cols c-mk">${left}<div class="card empty"><h2>Receita guardada</h2>Selecione uma receita para ver ingredientes e valores.</div></div>`;
   const c=calc(p),mkt=marketOf(p),partes=escolhidas(p),
-    cheia=[...p.recipe.map((l,n)=>({l,id:'',n})),...partes.flatMap(x=>x.recipe.map((l,n)=>({l,id:x.id,n,de:x.name})))],lines=page('lines',cheia,fit(subs(p).length?415:390,39)),temPrep=p.prep||partes.some(x=>x.prep);
+    cheia=[...p.recipe.map((l,n)=>({l,id:'',n})),...partes.flatMap(x=>x.recipe.map((l,n)=>({l,id:x.id,n,de:x.name})))],lines=page('lines',cheia,fit(subs(p).length?430:390,39)),temPrep=p.prep||partes.some(x=>x.prep);
   const mid=`<div class="card stack"><div class="between"><div class="titulo"><button class="foto ${foto(p)?'tem':''}" data-a="foto" data-id="${p.id}" style="${foto(p)?`background-image:url(${foto(p)})`:''}" aria-label="Foto da receita">${foto(p)?'':'+ foto'}</button><h2>${esc(p.name)}</h2></div><div class="row"><button class="btn s volta" data-a="close">← Voltar</button><button class="btn s" data-a="rename" data-id="${p.id}">Renomear</button><button class="btn s" data-a="delProd" data-id="${p.id}">Excluir</button><button class="btn s esc" data-a="close">Esconder</button></div></div>
-  <div class="partes">${seletores(p,p.sel,`data-c="sel" data-id="${p.id}"`)}<button class="btn s" data-a="partes">${subs(p).length?'Editar partes':'+ Recheio/sabor ou cobertura'}</button></div>
-  ${db.ings.length?`<form class="form lineform" data-f="line">${partes.length?`<label class="full">Adicionar em<select name="em"><option value="">Receita base</option>${partes.map(x=>opt(x.id,rot(x.tipo)+': '+x.name,ui.em)).join('')}</select></label>`:''}<label>Produto da base<select name="ing" data-c="lineIng">${byName(db.ings).map(i=>opt(i.id,i.name)).join('')}</select></label>${field('Quantidade usada','qty','',dec+' required')}<label>Unidade<select name="unit" id="lu">${unitOpts(byName(db.ings)[0])}</select></label><button class="btn p">Adicionar</button></form>`:'<p><button class="btn p" data-a="goMk">Cadastrar produtos primeiro</button></p>'}
+  <div class="partes">${filtros(p)}<button class="btn s" data-a="partes">${subs(p).length?'Editar partes':'+ Recheio, sabor ou cobertura'}</button></div>
+  ${db.ings.length?`<form class="form lineform" data-f="line">${partes.length?`<label class="full">Adicionar em<select name="em"><option value="">Receita base</option>${partes.map(x=>opt(x.id,x.tipo+': '+x.name,ui.em)).join('')}</select></label>`:''}<label>Produto da base<select name="ing" data-c="lineIng">${byName(db.ings).map(i=>opt(i.id,i.name)).join('')}</select></label>${field('Quantidade usada','qty','',dec+' required')}<label>Unidade<select name="unit" id="lu">${unitOpts(byName(db.ings)[0])}</select></label><button class="btn p">Adicionar</button></form>`:'<p><button class="btn p" data-a="goMk">Cadastrar produtos primeiro</button></p>'}
   ${cheia.length?`<div class="scroll"><table class="cartoes t-lin"><tr><th>Ingrediente</th><th>Quantidade</th><th>Mercado</th><th class="r">Valor</th><th></th></tr>${lines.items.map(({l,id,n,de})=>{const i=db.ings.find(x=>x.id===l.ing),x=pick(l,mkt),v=costOf(l,x.price);return`<tr><td>${esc(i?i.name:'Removido')}${de?` <span class="mut">· ${esc(de)}</span>`:''}</td><td>${fmt(l.qty)} ${l.unit}</td><td class="mut">${x.price?esc(x.price.market)+(x.away?' *':''):'—'}</td><td class="r">${v===null?'sem preço':money(v)}</td><td class="r"><button class="btn s" data-a="delLine" data-id="${id}:${n}" aria-label="Remover ingrediente">×</button></td></tr>`}).join('')}</table></div>${lines.nav}${c.away?`<div class="mut">* ${esc(mkt)} não tem este item; usado o menor preço de outro mercado.</div>`:''}`:'<div class="empty">Escolha um produto acima e informe quanto vai na receita.</div>'}</div>`;
   const right=`<div class="stack"><div class="card"><h3>Ingredientes por mercado</h3>${compare(p)}</div>
     <div class="card dark"><h3>Por unidade · rende ${fmt(c.y)}</h3><div class="line"><span class="mut">Custo</span><b>${money(c.unit)}</b></div><div class="line"><span class="mut">Venda</span><b>${c.price===null?'—':money(c.price)}</b></div></div>
@@ -712,6 +710,7 @@ const actions={
   simTira:b=>{ui.sim=ui.sim.filter(x=>x.k!==b.dataset.id);render()},
   executar,
   partes:partesDialogo,
+  chip:b=>{const p=db.prods.find(x=>x.id===b.dataset.id),x=subs(p).find(y=>y.id===b.dataset.s),ja=p.sel?.[x.tipo]===x.id;p.sel={...p.sel,[x.tipo]:ja?'':x.id};ui.em=ja?'':x.id;ui.pg.lines=ui.pg.cmp=0;done()},
   simSair:()=>{ui.sim=null;render()},
   lidaAbrir:b=>{abrirLida(b.dataset.id);scrollTo(0,0)},
   lidaSair:()=>{ui.lida=null;render()},
@@ -744,7 +743,7 @@ const actions={
   cancel:()=>{ui.edit=null;render()},
   data:()=>{$('#dlg').innerHTML='<form method="dialog"><h2>Seus dados</h2><p class="mut" style="margin:8px 0 16px">Salvos na nuvem, com cópia neste aparelho. Faça backup de vez em quando.</p><div class="row"><button type="button" class="btn p" data-a="backup">Fazer backup</button><button type="button" class="btn" data-a="restore">Restaurar</button><button type="button" class="btn" data-a="wipe">Apagar tudo</button><button class="btn">Fechar</button></div></form>';$('#dlg').onclose=null;$('#dlg').showModal()},
   prep:()=>{const p=db.prods.find(x=>x.id===ui.open),ps=escolhidas(p),caixa=(t,v,id)=>`<label style="margin-top:8px">${t}<textarea class="prep" data-s="${id}" maxlength="5000" placeholder="Escreva o passo a passo, se quiser.">${esc(v||'')}</textarea></label>`;
-    ask('Modo de preparo',`<p class="mut">${esc(nomeCheio(p))} · opcional</p><div style="max-height:56vh;overflow:auto">${caixa(ps.length?'Receita base':'',p.prep,'')}${ps.map(x=>caixa(esc(rot(x.tipo)+': '+x.name),x.prep,x.id)).join('')}</div>`,'Salvar',d=>{d.querySelectorAll('textarea').forEach(t=>{const alvo=t.dataset.s?subs(p).find(x=>x.id===t.dataset.s):p;alvo.prep=t.value.trim()});done('Modo de preparo salvo')})},
+    ask('Modo de preparo',`<p class="mut">${esc(nomeCheio(p))} · opcional</p><div style="max-height:56vh;overflow:auto">${caixa(ps.length?'Receita base':'',p.prep,'')}${ps.map(x=>caixa(esc(x.tipo+': '+x.name),x.prep,x.id)).join('')}</div>`,'Salvar',d=>{d.querySelectorAll('textarea').forEach(t=>{const alvo=t.dataset.s?subs(p).find(x=>x.id===t.dataset.s):p;alvo.prep=t.value.trim()});done('Modo de preparo salvo')})},
   newProd:()=>ask('Nova receita','<label>Nome<input name="n" required maxlength="60" placeholder="Bolo de pote de ninho"></label><label style="margin-top:10px">Quantas unidades rende?<input name="y" inputmode="decimal" value="1"></label><label style="margin-top:10px">Foto da receita (opcional)<input type="file" name="f" accept="image/*"></label>','Criar',d=>{const n=d.querySelector('[name=n]').value.trim();if(!n)return;
     const p={id:uid(),name:n,recipe:[],prep:'',market:'',yield:num(d.querySelector('[name=y]').value)||1,pack:0,hours:0,rate:0,energy:0,over:10,fee:0,mode:'margin',margin:40};db.prods.push(p);ui.prod=ui.open=p.id;ui.q='';ui.tab='rec';done('Receita criada. Agora escolha os ingredientes.');const f=d.querySelector('[name=f]').files[0];if(f)window.nuvem?.porFoto(p.id,f)}),
   open:b=>{ui.open=ui.open===b.dataset.id?null:b.dataset.id;if(ui.open)ui.prod=ui.open;ui.pg.lines=ui.pg.cmp=0;render()},
@@ -816,7 +815,6 @@ document.addEventListener('change',e=>{const c=e.target.dataset.c;
   if(c==='simTipo'){const x=ui.sim.find(y=>y.k===e.target.dataset.k);x.sel={...x.sel,[e.target.dataset.tipo]:e.target.value};rolagem()}
   if(c==='sel'){const p=db.prods.find(x=>x.id===e.target.dataset.id);p.sel={...p.sel,[e.target.dataset.tipo]:e.target.value};ui.pg.lines=ui.pg.cmp=0;done()}
   if(c==='lidaTipo'){const d=ui.lida;d.tipo=e.target.value;if(d.tipo){d.target='';if(!d.pai){const b=db.prods.find(p=>semAcento(d.name).startsWith(semAcento(p.name)+' de '));if(b){d.pai=b.name;d.name=d.name.slice(b.name.length+4).replace(/^./,z=>z.toUpperCase())}}}render()}
-  if(e.target.dataset.r==='pai'&&ui.lida)$('#dentro').innerHTML=dentroDe();
   if(c==='lidaAlvo'){const p=db.prods.find(x=>x.id===e.target.value);ui.lida.target=e.target.value;if(p)ui.lida.name=p.name;render()}
   if(c==='pickProd'){ui.prod=e.target.value;ui.pg.cmp=0;render()}
   if(c==='pickMk'){db.prods.find(x=>x.id===ui.prod).market=e.target.value;done()}

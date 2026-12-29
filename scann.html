@@ -163,7 +163,7 @@ async function ler(tipo){
 function mostrarReceitas(lista){
   desligar();tela('resultado');
   $('#resultado').innerHTML=`<div><h2 style="color:#c81e32">Receitas</h2><p class="mut">${lista.length} receita(s) lida(s)</p></div>
-  <div class="lista">${lista.map(r=>`<h2 style="margin-top:10px">${r.tipo&&r.tipo!=='principal'?(r.tipo==='Cobertura'?'Cobertura: ':'Recheio / sabor: '):''}${esc(r.name||'Sem nome')}${r.pertence?' <span class="mut">· '+esc(r.pertence)+'</span>':''}</h2>`+r.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.raw)}</span></span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'—'}</b></div>`).join('')).join('')}</div>
+  <div class="lista">${lista.map(r=>`<h2 style="margin-top:10px">${r.tipo&&r.tipo!=='principal'?esc(r.tipo)+': ':''}${esc(r.name||'Sem nome')}${r.pertence?' <span class="mut">· '+esc(r.pertence)+'</span>':''}</h2>`+r.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.raw)}</span></span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'—'}</b></div>`).join('')).join('')}</div>
   <p class="mut">No sistema, abra Receitas para conferir, dizer o nome, quanto rende e, se faltar, de qual receita é o recheio ou a cobertura.</p>
   <button class="btn p" id="outra">Escanear outra</button>`;
   $('#outra').onclick=()=>{partes=[];ligar();atualizar()};
