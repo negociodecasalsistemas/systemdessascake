@@ -331,7 +331,7 @@ function pick(l,market){const i=db.ings.find(x=>x.id===l.ing);if(!i)return{price
 const costOf=(l,p)=>p?l.qty*UNITS[l.unit][1]*perBase(p):null;
 const marketOf=p=>markets().find(m=>p.market&&norm(m)===norm(p.market))||'';
 function calc(p,market=marketOf(p)){
-  let ingr=0,missing=0,away=0;linhas(p).forEach(l=>{const x=pick(l,market),c=costOf(l,x.price);if(x.away)away++;c===null?missing++:ingr+=c});
+  let ingr=0,missing=0,away=0;linhas(p).filter(l=>!agua(l.ing)).forEach(l=>{const x=pick(l,market),c=costOf(l,x.price);if(x.away)away++;c===null?missing++:ingr+=c});
   const y=p.yield>0?p.yield:1, labor=p.hours*(db.cfg.rate||0), pack=p.pack*y;
   const base=ingr+labor+pack, over=base*p.over/100, total=base+over, unit=total/y, m=p.margin/100;
   let price=null;
@@ -340,8 +340,11 @@ function calc(p,market=marketOf(p)){
   return{ingr,labor,pack,over,total,unit,price,profit,y,missing,away}}
 
 /* ---------- estoque e simulação ---------- */
+// água: sempre tem, não custa e não entra no estoque (água de coco, de rosas etc. continuam normais)
+const ehAgua=n=>/^agua( (filtrada|mineral|natural|morna|quente|fria|gelada|fervente|fervendo|da torneira|em temperatura ambiente))*$/.test(semAcento(n));
+const agua=id=>ehAgua(db.ings.find(i=>i.id===id)?.name||'');
 const usadoEm=i=>db.prods.filter(p=>todas(p).some(l=>l.ing===i.id)).map(p=>p.name);
-const semPreco=()=>byName(db.ings).filter(i=>!i.prices.length&&usadoEm(i).length);
+const semPreco=()=>byName(db.ings).filter(i=>!i.prices.length&&!ehAgua(i.name)&&usadoEm(i).length);
 const famDe=i=>!i?null:i.stock?.q>0?i.stock.f:i.prices[0]?UNITS[i.prices[0].unit][0]:db.prods.flatMap(todas).filter(l=>l.ing===i.id).map(l=>UNITS[l.unit][0])[0]||null;
 const semAcento=s=>norm(String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const produtoDe=nome=>db.ings.find(i=>norm(i.name)===norm(nome))||db.ings.find(i=>semAcento(i.name)===semAcento(nome));
@@ -352,7 +355,7 @@ function simular(sim){
   const resto={},total={},receitas=[];
   for(const e of sim){
     const p=db.prods.find(x=>x.id===e.id);if(!p||!(e.vezes>0))continue;
-    const precisa={},usadas=linhas(p,e.sel);
+    const precisa={},usadas=linhas(p,e.sel).filter(l=>!agua(l.ing));
     usadas.forEach(l=>{const f=UNITS[l.unit][0],k=l.ing+'|'+f;precisa[k]=(precisa[k]||0)+l.qty*UNITS[l.unit][1]*e.vezes});
     const falta=[];
     for(const[k,q]of Object.entries(precisa)){
@@ -549,7 +552,7 @@ rec(){
     cheia=[...p.recipe.map((l,n)=>({l,id:'',n})),...partes.flatMap(x=>x.recipe.map((l,n)=>({l,id:x.id,n,de:x.name})))],temPrep=p.prep||partes.some(x=>x.prep);
   const mid=`<div class="card stack"><div class="between"><div class="titulo"><button class="foto ${foto(p)?'tem':''}" data-a="foto" data-id="${p.id}" style="${foto(p)?`background-image:url(${foto(p)})`:''}" aria-label="Foto da receita">${foto(p)?'':'+ foto'}</button><h2>${esc(p.name)}</h2></div><div class="row"><button class="btn s p" data-a="linha">+ Ingrediente</button><button class="btn s volta" data-a="close">← Voltar</button><button class="btn s" data-a="rename" data-id="${p.id}">Renomear</button><button class="btn s" data-a="delProd" data-id="${p.id}">Excluir</button><button class="btn s esc" data-a="close">Esconder</button></div></div>
   <div class="partes no-pc">${bloco(p)}</div>
-  ${cheia.length?`<div class="scroll linhas"><table class="cartoes t-lin"><tr><th>Ingrediente</th><th>Quantidade</th><th>Mercado</th><th class="r">Valor</th><th></th></tr>${cheia.map(({l,id,n,de})=>{const i=db.ings.find(x=>x.id===l.ing),x=pick(l,mkt),v=costOf(l,x.price);return`<tr><td>${esc(i?i.name:'Removido')}${de?` <span class="mut">· ${esc(de)}</span>`:''}</td><td>${fmt(l.qty)} ${l.unit}</td><td class="mut">${x.price?esc(x.price.market)+(x.away?' *':''):'—'}</td><td class="r">${v===null?'sem preço':money(v)}</td><td class="r acoes-l"><button class="btn s" data-a="linha" data-id="${id}:${n}" aria-label="Editar ingrediente">✎</button><button class="btn s" data-a="delLine" data-id="${id}:${n}" aria-label="Remover ingrediente">×</button></td></tr>`}).join('')}</table></div>${c.away?`<div class="mut">* ${esc(mkt)} não tem este item; usado o menor preço de outro mercado.</div>`:''}`:'<div class="empty">Toque em + Ingrediente para começar.</div>'}</div>`;
+  ${cheia.length?`<div class="scroll linhas"><table class="cartoes t-lin"><tr><th>Ingrediente</th><th>Quantidade</th><th>Mercado</th><th class="r">Valor</th><th></th></tr>${cheia.map(({l,id,n,de})=>{const i=db.ings.find(x=>x.id===l.ing),x=pick(l,mkt),v=agua(l.ing)?0:costOf(l,x.price);return`<tr><td>${esc(i?i.name:'Removido')}${de?` <span class="mut">· ${esc(de)}</span>`:''}</td><td>${fmt(l.qty)} ${l.unit}</td><td class="mut">${x.price&&!agua(l.ing)?esc(x.price.market)+(x.away?' *':''):'—'}</td><td class="r">${agua(l.ing)?'sempre tem':v===null?'sem preço':money(v)}</td><td class="r acoes-l"><button class="btn s" data-a="linha" data-id="${id}:${n}" aria-label="Editar ingrediente">✎</button><button class="btn s" data-a="delLine" data-id="${id}:${n}" aria-label="Remover ingrediente">×</button></td></tr>`}).join('')}</table></div>${c.away?`<div class="mut">* ${esc(mkt)} não tem este item; usado o menor preço de outro mercado.</div>`:''}`:'<div class="empty">Toque em + Ingrediente para começar.</div>'}</div>`;
   const right=`<div class="stack"><div class="card"><h3>Ingredientes por mercado</h3>${compare(p)}</div>
     <div class="card dark"><h3>Por unidade · rende ${fmt(c.y)}</h3><div class="line"><span class="mut">Custo</span><b>${money(c.unit)}</b></div><div class="line"><span class="mut">Venda</span><b>${c.price===null?'—':money(c.price)}</b></div></div>
     <div class="row"><button class="btn" data-a="prep">Modo de preparo${temPrep?' ✓':''}</button><button class="btn p" data-a="goCalc">Ajustar preço</button></div><button class="btn" data-a="exportar">Gerar PDF ou imagem</button></div>`;
@@ -570,7 +573,7 @@ mk(){
     <datalist id="dlIng">${db.ings.map(i=>`<option value="${esc(i.name)}">`).join('')}</datalist><datalist id="dlMk">${mk.map(m=>`<option value="${esc(m)}">`).join('')}</datalist></div>`;
   if(!db.ings.length)return top+`<div class="cols c-mk">${form}<div class="card empty"><h2>Base vazia</h2>Cadastre o primeiro produto ao lado. Repita o mesmo nome com outro mercado para comparar.</div></div>`;
   const per=wide()?Math.max(2,Math.floor((innerWidth-560)/150)):mk.length;ui.col=Math.min(ui.col,Math.max(0,mk.length-per));const cols=mk.slice(ui.col,ui.col+per);
-  const rows=page('items',byName(db.ings).filter(i=>!falta.includes(i)&&norm(i.name).includes(norm(ui.q))),fit(falta.length?440:250,47));
+  const rows=page('items',byName(db.ings).filter(i=>!falta.includes(i)&&!ehAgua(i.name)&&norm(i.name).includes(norm(ui.q))),fit(falta.length?440:250,47));
   const pend=falta.length?`<div class="card pend"><h3>Faltam preço (${falta.length})</h3><p class="mut">Itens das receitas que ainda não estão no mercado. Toque para definir.</p><div class="row">${falta.map(i=>`<button class="btn s" data-a="definir" data-id="${i.id}" title="Usado em ${esc(usadoEm(i).join(', '))}">+ ${esc(i.name)}</button>`).join('')}</div></div>`:'';
   const table=`<div class="card stack"><div class="between"><label style="width:220px">Buscar produto<input id="q" value="${esc(ui.q)}"></label>${mk.length>per?`<div class="row"><button class="btn s" data-a="col" data-d="-1" ${ui.col?'':'disabled'}>‹ Mercados</button><button class="btn s" data-a="col" data-d="1" ${ui.col+per<mk.length?'':'disabled'}>Mercados ›</button></div>`:'<span class="mut">Em destaque: o mais barato</span>'}</div>
     <div class="scroll"><table class="cartoes t-mk"><tr><th>Produto</th>${cols.map(m=>`<th>${esc(m)}</th>`).join('')}<th></th></tr>
@@ -578,7 +581,7 @@ mk(){
   return top+`<div class="cols c-mk">${form}<div class="stack mk-dir">${pend}${table}</div></div>`},
 est(){
   const notas=window.nuvem?.paraEstoque()||[];
-  const lista=page('est',byName(db.ings).filter(i=>norm(i.name).includes(norm(ui.q))),fit(270,45));
+  const lista=page('est',byName(db.ings).filter(i=>!ehAgua(i.name)&&norm(i.name).includes(norm(ui.q))),fit(270,45));
   const tabela=`<div class="card stack"><div class="between"><label style="width:220px">Buscar<input id="q" value="${esc(ui.q)}"></label><button class="btn s p" data-a="estEditar">+ Adicionar</button></div>
     ${db.ings.length?`<div>${lista.items.map(i=>{const q=i.stock?.q||0;return`<button class="el" data-a="estEditar" data-id="${i.id}"><span>${esc(i.name)}</span><b class="${q?'':'neg'}">${q?medida(q,i.stock.f):'sem estoque'}</b></button>`}).join('')}</div>${lista.nav}`:'<div class="empty">Ainda não há produtos. Lance uma nota ou adicione aqui.</div>'}</div>`;
   const pg=page('estn',notas,fit(230,150,1));
