@@ -36,7 +36,8 @@ COMO ORGANIZAR (o mais importante). O sistema guarda o prato (ex.: "Coxinha", "B
 - tipo="principal": o prato ou a massa, que vale para qualquer recheio. nome = nome do prato, sem o sabor. pertence="".
 - tipo="Recheio": o recheio de um salgado, bolo, torta ou doce. nome = só o nome ("Recheio de frango" vira "Frango"). pertence = nome do prato.
 - tipo="Sabor": uma variação de sabor (sorvete, geladinho, mousse, suco) ou quando a folha escrever "sabor". nome = só o sabor. pertence = nome do prato.
-- tipo="Cobertura": cobertura ou calda. nome = só o sabor ("Cobertura de morango" vira "Morango"). pertence = nome do prato.
+- tipo="Cobertura": SOMENTE o que vai por cima de um produto já pronto (bolo, torta, sorvete, donut, brownie) e pode ser trocado por outra cobertura. nome = só o sabor ("Cobertura de morango" vira "Morango"). pertence = nome do prato.
+Use o bom senso de confeiteiro: geladinho, sacolé, chup-chup, din-din, suco, vitamina, mousse no pote e salgados NÃO têm cobertura. Calda, creme, caramelo ou base que faz parte do preparo de um sabor entra JUNTO nos ingredientes desse sabor, num item só, mesmo que esteja escrito em bloco separado (ex.: geladinho de pudim com calda de caramelo é um único item "Sabor" nome="Pudim", com todos os ingredientes).
 Títulos como "Coxinha de frango", "Bolo de cenoura", "Sorvete de uva", "Pastel de carne" são o prato ("Coxinha", "Bolo", "Sorvete", "Pastel") mais um recheio ou sabor ("Frango", "Cenoura", "Uva", "Carne"). Se der para separar com segurança a massa ou base (bloco próprio, ou ingredientes claramente de massa) do recheio ou sabor, devolva o "principal" só com a massa e um "Recheio" ou "Sabor" com o restante. Se não der para separar, devolva apenas um item "Recheio" ou "Sabor" com todos os ingredientes, nome = o recheio ou sabor e pertence = prato, sem "principal".
 Não divida nomes que são um prato só, como "Pão de queijo", "Doce de leite", "Pé de moleque", "Leite ninho".
 Se a folha tiver um prato e depois recheios, sabores ou coberturas sem dizer de quê, pertence = o prato dessa folha. Se a folha só tiver um recheio ou cobertura, sem citar o prato, pertence="" (não adivinhe).
@@ -80,12 +81,28 @@ Quando não houver quantidade ("a gosto"), use quantidade=0. Caso contrário con
   throw sinal?.aborted ? new Error('Leitura cancelada.') : falha;
 }
 
+// Garantia: prato que não leva cobertura (geladinho etc.) tem a "cobertura" ou calda juntada ao sabor
+function semCobertura(lista) {
+  const limpo = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const semTopo = /geladinho|sacole|chup.?chup|din.?din|suco|vitamina/;
+  const saida = lista.map(x => ({ ...x, ingredientes: [...x.ingredientes] }));
+  for (const c of saida.filter(x => x.tipo === 'Cobertura' && semTopo.test(limpo(x.pertence)))) {
+    const sabores = saida.filter(x => x.tipo === 'Sabor' && limpo(x.pertence) === limpo(c.pertence));
+    const alvo = sabores.find(x => limpo(x.nome) === limpo(c.nome)) || (sabores.length === 1 ? sabores[0] : null);
+    if (!alvo) { c.tipo = 'Sabor'; continue; }
+    alvo.ingredientes.push(...c.ingredientes);
+    alvo.modo_preparo = [alvo.modo_preparo, c.modo_preparo].filter(Boolean).join('\n\n');
+    saida.splice(saida.indexOf(c), 1);
+  }
+  return saida;
+}
+
 export function montarReceitas(r) {
   const n = v => (Number.isFinite(+v) && +v > 0 ? +v : 0);
   if (!r?.eh_receita) return [];
   const maiuscula = t => String(t || '').trim().replace(/^./, c => c.toUpperCase()).slice(0, 60);
   const ordem = { principal: 0, Recheio: 1, Sabor: 2, Cobertura: 3 };
-  return (r.receitas || []).filter(x => x.ingredientes?.length).slice(0, 10).sort((a, b) => (ordem[a.tipo] || 0) - (ordem[b.tipo] || 0)).map((x, k) => ({
+  return semCobertura((r.receitas || []).filter(x => x.ingredientes?.length)).slice(0, 10).sort((a, b) => (ordem[a.tipo] || 0) - (ordem[b.tipo] || 0)).map((x, k) => ({
     criada: Date.now() - k, name: maiuscula(String(x.nome || '').replace(/^\s*(receita|recheio|sabor|cobertura|calda)\s+((de|da|do|para)\s+)?/i, '')),
     tipo: String(x.tipo || 'principal'), pertence: maiuscula(x.pertence),  yield: n(x.rende), prep: String(x.modo_preparo || '').slice(0, 5000),
     items: x.ingredientes.slice(0, 60).map(i => ({ raw: String(i.texto || '').slice(0, 100), name: String(i.nome || '').slice(0, 60), qty: n(i.quantidade), unit: UN.includes(i.unidade) ? i.unidade : 'un', approx: !!i.convertido }))

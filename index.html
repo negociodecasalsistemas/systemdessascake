@@ -414,16 +414,30 @@ function executar(){
       ui.feito={prontos:novos.map(f=>({name:nomePronto(f.p,f.k),q:f.q})),nomes:agora.receitas.map(r=>`${esc(r.nome)} × ${fmt(r.vezes)}`).join(' · '),sobras};ui.sim=[];done('Produção executada. Estoque atualizado.')})}
 function partesDialogo(){
   const p=db.prods.find(x=>x.id===ui.open),linha=(x,tipo)=>`<div class="pt" data-s="${x?.id||''}"><select aria-label="Tipo">${TIPOS.map(t=>opt(t,t,x?x.tipo:tipo)).join('')}</select><input maxlength="50" value="${esc(x?.name||'')}" placeholder="Nome (ex.: ${tipo==='Cobertura'?'Morango':tipo==='Sabor'?'Uva':'Frango'})" aria-label="Nome"><button type="button" class="btn s" data-tira aria-label="Remover">×</button></div>`;
-  ask('Partes de '+esc(p.name),`<div id="pts">${subs(p).length?subs(p).map(x=>linha(x,x.tipo)).join(''):linha(null,'Recheio')}</div><button type="button" class="btn s" id="mais" style="margin-top:10px">+ Adicionar</button>`,'Salvar',d=>{
+  ask('Partes de '+esc(p.name),`<div id="pts">${subs(p).length?subs(p).map(x=>linha(x,x.tipo)).join(''):linha(null,'Recheio')}</div><button type="button" class="btn s" id="mais" style="margin-top:10px">+ Adicionar</button><p class="mut" style="margin-top:10px">Para juntar duas partes, deixe as duas com o mesmo tipo e o mesmo nome.</p>`,'Salvar',d=>{
     const lista=[];
     d.querySelectorAll('.pt').forEach(el=>{const nome=el.querySelector('input').value.trim(),tipo=el.querySelector('select').value,x=subs(p).find(y=>y.id===el.dataset.s);
       if(x){Object.assign(x,{name:nome||x.name,tipo,pai:null});lista.push(x)}
       else if(nome){const n={id:uid(),name:nome,tipo,pai:null,recipe:[],prep:''};lista.push(n);p.sel={...p.sel,[tipo]:n.id};ui.em=n.id}});
-    p.subs=lista;ui.pg.lines=0;done('Partes salvas')});
+    juntarPartes(p,lista);ui.pg.lines=0;done('Partes salvas')});
   const caixa=$('#pts');
   $('#mais').onclick=()=>{const usados=[...caixa.querySelectorAll('select')].map(e=>e.value);caixa.insertAdjacentHTML('beforeend',linha(null,TIPOS.find(t=>!usados.includes(t))||usados.at(-1)||'Recheio'));caixa.lastElementChild.querySelector('input').focus()};
   caixa.onclick=e=>{const b=e.target.closest('[data-tira]');if(!b)return;const el=b.closest('.pt'),x=subs(p).find(y=>y.id===el.dataset.s);
     if(!x||!x.recipe.length||confirm(`Remover "${x.name}" e os ingredientes dela?`))el.remove()}}
+
+function juntarPartes(p,lista){
+  const unicas=[],troca={};
+  for(const x of lista){const y=unicas.find(u=>u.tipo===x.tipo&&semAcento(u.name)===semAcento(x.name));
+    if(!y){unicas.push(x);continue}
+    y.recipe.push(...x.recipe);y.prep=[y.prep,x.prep].filter(Boolean).join('\n\n');troca[x.id]=y.id}
+  p.subs=unicas;
+  const sel={...p.sel};
+  for(const x of unicas)if(Object.values(troca).includes(x.id)||unicas.filter(u=>u.tipo===x.tipo).length===1)sel[x.tipo]=x.id;
+  p.sel=Object.fromEntries(Object.entries(sel).filter(([t,id])=>unicas.some(u=>u.id===id&&u.tipo===t)));
+  // produtos prontos e vendas acompanham a parte que sobrou
+  const nova=k=>chaveDe(p,selDe(p,k.split('+').map(id=>troca[id]||id).join('+')));
+  if(p.prontos){const antes=p.prontos;p.prontos={};for(const[k,q]of Object.entries(antes))somaPronto(p,nova(k),q)}
+  db.fin.forEach(f=>{if(f.venda?.p===p.id)f.venda.k=nova(f.venda.k)})}
 
 /* ---------- ingrediente: adicionar e editar ---------- */
 function editarLinha(ref,v){
