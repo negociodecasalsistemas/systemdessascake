@@ -144,33 +144,39 @@ async function ler(tipo){
     if(tipo==='receita'){
       const lista=R.montarReceitas(await Promise.race([cancelado,R.lerReceitas(partes.map(p=>p.grande),conhecidos,andar,corte.signal,pratos)]));
       if(!lista.length)erro='Não encontrei uma receita nessas fotos. Refaça a foto.';
-      else{lista.forEach(x=>R.gravarLida(x).catch(()=>alert('A receita não foi salva. Verifique o acesso.')));partes=[];mostrarReceitas(lista)}
+      else{const envio=Promise.all(lista.map(x=>R.gravarLida(x)));partes=[];mostrarReceitas(lista);confirmar(envio,'aba Receitas')}
     }else{
     const r=await Promise.race([cancelado,F.lerNota(partes.map(p=>p.grande),produtos,andar,corte.signal)]);
     if(!r.eh_nota||!r.itens?.length)erro='Isso não parece uma nota fiscal. Refaça a foto.';
     else{const id=F.novoId(),n=F.montarNota(r,id);
       // sem await na gravação: com internet fraca o Firestore envia assim que puder
-      F.gravarNota(n).catch(()=>alert('A nota não foi salva. Verifique o acesso.'));
+      const envio=F.gravarNota(n);
       paraGuardar(partes).then(f=>f.length&&F.gravarFoto(id,f)).catch(()=>{});
       partes=[];
-      mostrar(n)}
+      mostrar(n);confirmar(envio,'aba Notas fiscais')}
     }
   }catch(e){erro='Falha na leitura: '+String(e.message||e).slice(0,220)}
   clearInterval(relogio);$('#progresso').hidden=true;$('#aviso').hidden=false;
   ocupado=false;$('#visor').classList.remove('lendo');
   if(erro){$('#acoes').hidden=false;atualizar(erro)} // as fotos continuam guardadas para tentar de novo
 }
+// mostra se a gravação chegou mesmo ao sistema
+function confirmar(envio,onde){
+  const p=$('#envio'),espera=setTimeout(()=>p.textContent='Ainda enviando… confira a internet e deixe esta tela aberta.',8000);
+  envio.then(()=>{clearTimeout(espera);p.style.color='#15803d';p.textContent=`✓ Enviado. No sistema, está na ${onde}.`},
+    e=>{clearTimeout(espera);p.style.color='#c81e32';p.textContent=`✗ Não foi salvo (${String(e.code||e.message||e).slice(0,80)}).`});
+}
 function mostrarReceitas(lista){
   desligar();tela('resultado');
-  $('#resultado').innerHTML=`<div><h2 style="color:#c81e32">Receitas</h2><p class="mut">${lista.length} receita(s) lida(s)</p></div>
+  $('#resultado').innerHTML=`<div><h2 style="color:#c81e32">Receitas</h2><p class="mut">${lista.length} receita(s) lida(s)</p><b id="envio">Enviando ao sistema…</b></div>
   <div class="lista">${lista.map(r=>`<h2 style="margin-top:10px">${r.tipo&&r.tipo!=='principal'?esc(r.tipo)+': ':''}${esc(r.name||'Sem nome')}${r.pertence?' <span class="mut">· '+esc(r.pertence)+'</span>':''}</h2>`+r.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.raw)}</span></span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'—'}</b></div>`).join('')).join('')}</div>
-  <p class="mut">No sistema, abra Receitas para conferir, dizer o nome, quanto rende e, se faltar, de qual receita é o recheio ou a cobertura.</p>
+  <p class="mut">No sistema, toque no sino ou abra Receitas para conferir, dizer o nome, quanto rende e, se faltar, de qual receita é o recheio ou a cobertura.</p>
   <button class="btn p" id="outra">Escanear outra</button>`;
   $('#outra').onclick=()=>{partes=[];ligar();atualizar()};
 }
 function mostrar(n){
   desligar();tela('resultado');
-  $('#resultado').innerHTML=`<div><h2 style="color:#15803d">Nota</h2><h2>${esc(n.market||'Mercado não lido')}</h2><p class="mut">${n.date?n.date.split('-').reverse().join('/'):'data não lida'} · total ${money(n.total)}</p></div>
+  $('#resultado').innerHTML=`<div><h2 style="color:#15803d">Nota</h2><h2>${esc(n.market||'Mercado não lido')}</h2><p class="mut">${n.date?n.date.split('-').reverse().join('/'):'data não lida'} · total ${money(n.total)}</p><b id="envio">Enviando ao sistema…</b></div>
   <div class="lista">${n.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.desc)}</span></span><b>${money(i.total)}</b></div>`).join('')}</div>
   <p class="mut">Salva em "A conferir". Corrija e lance pelo sistema.</p>
   <button class="btn p" id="outra">Escanear outra</button><button class="btn" id="descartar">Descartar esta</button>`;
