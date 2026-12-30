@@ -169,6 +169,7 @@ header .logo img{display:block;height:38px;max-width:150px;object-fit:contain}
   .c-rec>.stack:last-child{overflow:auto;scrollbar-width:none}
 }
 @media(max-width:999px){.partes.no-pc{display:flex}}
+.onde-t{margin-top:16px}.onde .line small{display:block;font-size:12px}
 .abas{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);flex:none;scrollbar-width:thin}
 .abas button{font:inherit;font-size:14px;background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--mut);white-space:nowrap}
 .abas button.on{color:var(--ink);font-weight:700;border-bottom-color:var(--black)}
@@ -606,6 +607,15 @@ function compare(p){const mk=markets(),cur=marketOf(p);if(!linhas(p).length||!mk
   const pg=page('cmp',mk,fit(470,42,2));
   return row('','Menor preço')+pg.items.map(m=>row(m,m)).join('')+pg.nav}
 
+/* mercados só dos ingredientes da aba aberta */
+function mercadosAba(p,lines){const mk=markets(),cur=marketOf(p),ls=lines.filter(l=>!agua(l.ing));
+  if(!ls.length||!mk.length)return'<p class="mut">Adicione ingredientes para comparar os mercados.</p>';
+  const row=(m,label)=>{let total=0,falta=0;ls.forEach(l=>{const x=pick(l,m),v=costOf(l,x.price);if(!x.price||x.away)falta++;else total+=v||0});
+    return`<button class="mk ${cur===m?'on':''}" data-a="market" data-id="${p.id}" data-m="${esc(m)}"><span>${esc(label)}</span><b>${falta?`falta${falta>1?'m':''} ${falta} ite${falta>1?'ns':'m'}`:money(total)}</b></button>`};
+  const pg=page('cmp',mk,fit(470,42,2));
+  const onde=ls.map(l=>{const x=pick(l,''),v=costOf(l,x.price);return`<div class="line"><span>${esc(db.ings.find(i=>i.id===l.ing)?.name||'Removido')}<small class="mut">${x.price?esc(x.price.market):'sem preço em nenhum mercado'}</small></span><b>${x.price&&l.qty?money(v):'—'}</b></div>`}).join('');
+  return row('','Menor preço')+pg.items.map(m=>row(m,m)).join('')+pg.nav+`<h3 class="onde-t">Onde sai mais barato</h3><div class="onde">${onde}</div>`}
+
 const views={
 calc(){
   const top=head('Quanto custa. <em>Por quanto vender.</em>','Escolha a receita e ajuste o lucro. O preço se atualiza na hora.','<button class="btn p" data-a="newProd">+ Nova receita</button>');
@@ -650,7 +660,7 @@ rec(){
   ${barraAbas}${cheia.length||preps(p).length||partes.length?`<div class="scroll linhas"><table class="cartoes t-lin"><tr><th>Ingrediente</th><th>Quantidade</th><th>Mercado</th><th class="r">Valor</th><th></th></tr>${(aba?[]:cheia).map(({l,id,n,de})=>celula(l,id,n,de)).join('')}${preps(p).filter(x=>x.id===aba).map(x=>{const f=fracao(p,x),custo=x.recipe.reduce((a,l)=>a+(agua(l.ing)?0:costOf(l,pick(l,mkt).price)||0),0)*f,pc=Math.round(f*100);
       return`<tr class="grupo-t"><td colspan="4"><b>${esc(x.name)}</b><span class="mut">${x.rende?` · rende ${gramas(x.rende)} g`:''} · usa ${pc}%${x.rende?` (${gramas(f*x.rende)} g)`:''} · ${money(custo)}</span></td><td class="r"><button class="btn s" data-a="preparo" data-id="${x.id}" aria-label="Editar preparo">✎</button></td></tr>${x.recipe.map((l,n)=>celula(l,x.id,n,'',f)).join('')}${(x.contem||[]).map(c=>`<tr class="grupo-t"><td colspan="5" class="mut">+ ${gramas(c.g)} g de ${esc(preps(p).find(y=>y.id===c.id)?.name||'preparo')}</td></tr>`).join('')}`}).join('')}${partes.filter(x=>x.id===aba).map(x=>{const{c:cv,venda}=valoresDe(p,x),f=foto(x);
       return`<tr class="grupo-t parte-t"><td colspan="4"><button class="foto mini-f ${f?'tem':''}" data-a="foto" data-id="${x.id}" style="${f?`background-image:url(${f})`:''}" aria-label="Foto de ${esc(x.name)}">${f?'':'+'}</button><b>${esc(x.tipo)}: ${esc(x.name)}</b><span class="mut"> · custo ${money(cv.unit)} · venda ${venda===null?'—':money(venda)}${cv.missing?' · <b>incompleto: falta preço</b>':''}</span></td><td class="r"><button class="btn s" data-a="parte" data-id="${x.id}" aria-label="Editar ${esc(x.name)}">✎</button></td></tr>${x.recipe.map((l,n)=>celula(l,x.id,n,'')).join('')}`}).join('')}</table></div>${c.away?`<div class="mut">* ${esc(mkt)} não tem este item; usado o menor preço de outro mercado.</div>`:''}`:'<div class="empty">Toque em + Ingrediente para começar.</div>'}</div>`;
-  const right=`<div class="stack"><div class="card"><h3>Ingredientes por mercado</h3>${compare(partes.length?juntoTudo(p):p)}</div>
+  const right=`<div class="stack"><div class="card"><h3>Mercados${abas.length>1?' · '+esc(abas.find(a=>a.id===aba).nome):''}</h3>${mercadosAba(p,aba?(()=>{const pr=preps(p).find(x=>x.id===aba);if(pr){const f=fracao(p,pr);return pr.recipe.map(l=>({...l,qty:l.qty*f}))}return partes.find(x=>x.id===aba)?.recipe||[]})():p.recipe)}</div>
     ${partes.length?`<div class="card dark"><h3>Por unidade · rende ${fmt(c.y)}</h3>${partes.map(x=>{const{c:cv,venda}=valoresDe(p,x);return`<div class="line"><span>${esc(x.name)}<small class="mut"> custo ${money(cv.unit)}${cv.missing?' · falta preço':''}</small></span><b>${venda===null?'—':money(venda)}</b></div>`}).join('')}</div>`:`<div class="card dark"><h3>Por unidade · rende ${fmt(c.y)}</h3><div class="line"><span class="mut">Custo</span><b>${money(c.unit)}</b></div><div class="line"><span class="mut">Venda</span><b>${(meuPreco(p)??c.price)===null?'—':money(meuPreco(p)??c.price)}</b></div></div>`}
     <div class="row"><button class="btn" data-a="prep">Modo de preparo${temPrep?' ✓':''}</button><button class="btn p" data-a="goCalc">Ajustar preço</button></div><button class="btn" data-a="exportar">Gerar PDF ou imagem</button></div>`;
   return top+`<div class="cols c-rec aberto">${left}${mid}${right}</div>`},
@@ -1003,7 +1013,7 @@ const actions={
   executar,
   parte:b=>editarParte(b.dataset.id),
   linha:b=>editarLinha(b.dataset.id),
-  aba:b=>{ui.em=b.dataset.id;render()},
+  aba:b=>{ui.em=b.dataset.id;ui.pg.cmp=0;render()},
   chip:b=>{const p=db.prods.find(x=>x.id===b.dataset.id),x=subs(p).find(y=>y.id===b.dataset.s),ja=p.sel?.[x.tipo]===x.id;p.sel={...p.sel,[x.tipo]:ja?'':x.id};ui.em=ja?'':x.id;ui.pg.lines=ui.pg.cmp=0;done()},
   simSair:()=>{ui.sim=null;render()},
   lidaAbrir:b=>{abrirLida(b.dataset.id);scrollTo(0,0)},
