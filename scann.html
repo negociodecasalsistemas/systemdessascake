@@ -168,9 +168,10 @@ function confirmar(envio,onde){
 }
 function mostrarReceitas(lista){
   desligar();tela('resultado');
-  $('#resultado').innerHTML=`<div><h2 style="color:#c81e32">Receitas</h2><p class="mut">${lista.length} receita(s) lida(s)</p><b id="envio">Enviando ao sistema…</b></div>
-  <div class="lista">${lista.map(r=>`<h2 style="margin-top:10px">${r.tipo&&r.tipo!=='principal'?esc(r.tipo)+': ':''}${esc(r.name||'Sem nome')}${r.pertence?' <span class="mut">· '+esc(r.pertence)+'</span>':''}</h2>`+r.items.map(i=>`<div class="li"><span>${esc(i.name)}<br><span class="mut">${esc(i.raw)}</span></span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'—'}</b></div>`).join('')).join('')}</div>
-  <p class="mut">No sistema, toque no sino ou abra Receitas para conferir, dizer o nome, quanto rende e, se faltar, de qual receita é o recheio ou a cobertura.</p>
+  $('#resultado').innerHTML=`<div><h2 style="color:#c81e32">Receitas</h2><p class="mut">Tudo organizado em uma receita</p><b id="envio">Enviando ao sistema…</b></div>
+  <div class="lista">${lista.map(r=>{const li=l=>l.map(i=>`<div class="li"><span>${esc(i.name)}</span><b>${i.qty?String(i.qty).replace('.',',')+' '+i.unit:'a gosto'}</b></div>`).join(''),bl=(t,l)=>l.length?`<h2 style="margin-top:10px">${esc(t)}</h2>${li(l)}`:'';
+    return bl(r.name||'Receita',r.items.filter(i=>i.pr===undefined&&i.v===undefined))+(r.preparos||[]).map((x,k)=>bl(x.name,r.items.filter(i=>i.pr===k))).join('')+(r.variacoes||[]).map((x,k)=>bl(x.tipo+': '+x.name,r.items.filter(i=>i.v===k))).join('')}).join('')}</div>
+  <p class="mut">No sistema, toque no sino e depois em Salvar receita.</p>
   <button class="btn p" id="outra">Escanear outra</button>`;
   $('#outra').onclick=()=>{partes=[];ligar();atualizar()};
 }

@@ -39,6 +39,7 @@ export async function lerReceitas(imagens, conhecidos = [], aoAndar = () => {}, 
 Se não houver receita nas imagens, responda eh_receita=false e receitas vazio. Nunca invente ingrediente, quantidade ou passo que não esteja escrito.
 Palavras ou números RISCADOS são erros corrigidos por quem escreveu: ignore o que está riscado e use a correção escrita ao lado ou acima.
 COMO ORGANIZAR (o mais importante).
+Tudo o que foi enviado junto tem UMA só finalidade: um único produto ou prato. Nunca trate as imagens como produtos diferentes: o que não for variação (recheio, sabor) é preparo ou base desse mesmo produto.
 PRIMEIRO veja se é uma receita COMPOSTA: um produto feito de vários preparos que entram TODOS juntos nele (ex.: bolo com massa, redução, brigadeiro, recheio e calda). Nesse caso devolva UM só item, tipo="principal", nome = nome do produto, pertence="", rende = fatias ou unidades do produto, ingredientes=[] (tudo vai dentro de preparos), modo_preparo = a montagem. Cada preparo da folha vira um item em "preparos", com o MESMO nome e na MESMA ordem da folha, sem juntar, renomear nem criar outros:
 - rende_g: quanto o preparo inteiro rende, se estiver escrito; senão 0.
 - ingredientes: só os ingredientes comprados desse preparo, nas quantidades da receita inteira (não reduza pela parte usada).
@@ -128,7 +129,7 @@ function montarPreparos(lista, n, linha) {
   });
 }
 
-export function montarReceitas(r) {
+function separar(r) {
   const n = v => (Number.isFinite(+v) && +v > 0 ? +v : 0);
   if (!r?.eh_receita) return [];
   const maiuscula = t => String(t || '').trim().replace(/^./, c => c.toUpperCase()).slice(0, 60);
@@ -150,3 +151,20 @@ export function montarReceitas(r) {
 export const gravarLida = r => { const { id, ...dados } = r; return setDoc(id ? doc(fs, ...RAIZ, 'lidas', id) : doc(collection(fs, ...RAIZ, 'lidas')), dados); };
 export const apagarLida = id => deleteDoc(doc(fs, ...RAIZ, 'lidas', id));
 export const ouvirLidas = (cb, erro) => onSnapshot(collection(fs, ...RAIZ, 'lidas'), s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), erro);
+
+// junta tudo numa receita só: base e preparos (entram juntos) + variações (recheios, sabores, coberturas)
+export function montarReceitas(r) {
+  const lista = separar(r);
+  if (!lista.length) return [];
+  const bases = lista.filter(x => x.tipo === 'principal'), vars = lista.filter(x => x.tipo !== 'principal');
+  const base = bases[0];
+  const preparos = [...(base?.preparos || [])], items = [...(base?.items || [])], variacoes = [];
+  for (const extra of bases.slice(1)) {
+    const k = preparos.length;
+    if (extra.preparos.length) { preparos.push(...extra.preparos); items.push(...extra.items.map(i => i.pr === undefined ? i : { ...i, pr: i.pr + k })); }
+    else { preparos.push({ name: extra.name || 'Preparo', rende: 0, usa: 0, contem: [], prep: extra.prep }); items.push(...extra.items.map(i => ({ ...i, pr: k }))); }
+  }
+  vars.forEach((x, v) => { variacoes.push({ tipo: x.tipo, name: x.name || x.tipo, yield: x.yield, prep: x.prep }); items.push(...x.items.map(i => ({ ...i, v }))); });
+  return [{ criada: Date.now(), tipo: 'principal', pertence: '', name: base?.name || vars.find(x => x.pertence)?.pertence || '',
+    yield: base?.yield || Math.max(0, ...vars.map(x => x.yield)), prep: base?.prep || '', preparos, variacoes, items }];
+}
