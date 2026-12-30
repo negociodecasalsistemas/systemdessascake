@@ -76,6 +76,14 @@ export function reduzir(fonte, lado, qualidade) {
 }
 export const abrirArquivo = arq => createImageBitmap(arq, { imageOrientation: 'from-image' });
 
+// PDF vai para a leitura como está (imagens são reduzidas antes)
+export const LIMITE_PDF = 10 * 1024 * 1024;
+export const abrirPDF = arq => new Promise((ok, erro) => {
+  if (arq.size > LIMITE_PDF) return erro(new Error('PDF muito grande (máximo 10 MB).'));
+  const l = new FileReader(); l.onload = () => ok(String(l.result).replace(/^data:[^;]*/, 'data:application/pdf')); l.onerror = () => erro(l.error); l.readAsDataURL(arq);
+});
+export const ehPDF = arq => arq.type === 'application/pdf' || /\.pdf$/i.test(arq.name || '');
+
 // ---------- leitura da nota ----------
 const S = Schema;
 const esquema = S.object({ properties: {
@@ -86,7 +94,7 @@ const esquema = S.object({ properties: {
   } }) })
 } });
 
-const MODELOS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+const MODELOS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash']; // o mais rápido primeiro
 
 // nenhuma espera fica sem limite
 const comLimite = (promessa, segundos, mensagem) => new Promise((ok, erro) => {
@@ -106,7 +114,7 @@ ingrediente: true se serve para receita de confeitaria ou cozinha, ou é embalag
 Vendido por peso: tamanho=1, unidade="kg", preco_embalagem=preço do kg, quantidade_comprada=peso.
 Vendido por unidade: tamanho e unidade = conteúdo da embalagem escrito na descrição (395G -> 395 e "g"); se não houver, 1 e "un". preco_embalagem=preço de uma embalagem já com desconto. quantidade_comprada=número de embalagens.
 total_item: valor pago pelo item.`;
-  const partes = [pedido, ...imagens.map(u => ({ inlineData: { mimeType: 'image/jpeg', data: u.split(',')[1] } }))];
+  const partes = [pedido, ...imagens.map(u => ({ inlineData: { mimeType: u.slice(5, u.indexOf(';')), data: u.split(',')[1] } }))];
   aoAndar(10, 'Verificando a segurança…');
   try { await comLimite(getToken(appCheck), 25, 'sem resposta'); }
   catch (e) { throw new Error('O App Check falhou. Confira a chave reCAPTCHA registrada no Firebase e o domínio dela. (' + (e.code || e.message) + ')'); }
@@ -116,10 +124,10 @@ total_item: valor pago pelo item.`;
     const corte = new AbortController(), cancelar = () => corte.abort();
     sinal?.addEventListener('abort', cancelar);
     try {
-      aoAndar(25, n ? 'Tentando de novo…' : 'Escaneando fotos…');
+      aoAndar(25, n ? 'Tentando de outra forma…' : 'Escaneando fotos…');
       const m = getGenerativeModel(ai, { model, generationConfig: { responseMimeType: 'application/json', responseSchema: esquema, thinkingConfig: { thinkingLevel: 'LOW' } } });
       const demora = 'O escaneamento demorou demais. Verifique a internet e tente de novo.';
-      const { stream, response } = await comLimite(m.generateContentStream(partes, { signal: corte.signal }), 90, demora);
+      const { stream, response } = await comLimite(m.generateContentStream(partes, { signal: corte.signal }), 45, demora);
       response.catch(() => {});
       let texto = '';
       const leitor = stream[Symbol.asyncIterator]();
@@ -128,7 +136,7 @@ total_item: valor pago pelo item.`;
         if (done) break;
         texto += value.text();
         const itens = (texto.match(/"descricao"/g) || []).length;
-        aoAndar(Math.min(95, 45 + itens * 2), itens ? `Lendo os itens: ${itens} encontrado(s)` : 'Lendo a nota…');
+        aoAndar(Math.min(95, 45 + itens * 2), itens ? `Escaneando fotos: ${itens} item(ns)` : 'Escaneando fotos…');
       }
       const r = JSON.parse(texto);
       aoAndar(100, 'Pronto');

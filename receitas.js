@@ -9,12 +9,18 @@ const ai = getAI(getApp(), { backend: new GoogleAIBackend() });
 const RAIZ = ['negocio', 'dessascake'];
 const UN = ['g', 'kg', 'ml', 'L', 'un'];
 
+const ING = () => S.array({ items: S.object({ properties: {
+  texto: S.string(), nome: S.string(), quantidade: S.number(), unidade: S.enumString({ enum: UN }), convertido: S.boolean()
+} }) });
+
 const esquema = S.object({ properties: {
   eh_receita: S.boolean(),
   receitas: S.array({ items: S.object({ properties: {
     nome: S.string(), tipo: S.enumString({ enum: ['principal', 'Recheio', 'Sabor', 'Cobertura'] }), pertence: S.string(), rende: S.number(), modo_preparo: S.string(),
-    ingredientes: S.array({ items: S.object({ properties: {
-      texto: S.string(), nome: S.string(), quantidade: S.number(), unidade: S.enumString({ enum: UN }), convertido: S.boolean()
+    ingredientes: ING(),
+    preparos: S.array({ items: S.object({ properties: {
+      nome: S.string(), rende_g: S.number(), usa_direto_g: S.number(), usa_direto_fracao: S.number(), modo_preparo: S.string(), ingredientes: ING(),
+      leva_preparos: S.array({ items: S.object({ properties: { nome: S.string(), gramas: S.number() } }) })
     } }) })
   } }) })
 } });
@@ -29,10 +35,18 @@ const comLimite = (promessa, segundos) => new Promise((ok, erro) => {
 
 // conhecidos: [{nome, medida: 'g'|'ml'|'un'|''}]
 export async function lerReceitas(imagens, conhecidos = [], aoAndar = () => {}, sinal, receitas = []) {
-  const pedido = `Você lê receitas de confeitaria e cozinha em português do Brasil, escritas à mão ou impressas. As imagens são fotos das mesmas anotações: podem se sobrepor ou repetir trechos. Liste cada receita UMA vez; se houver mais de uma receita diferente, separe.
+  const pedido = `Você lê receitas de confeitaria e cozinha em português do Brasil, escritas à mão ou impressas. Os arquivos (fotos ou PDF, todas as páginas) são das mesmas anotações: podem se sobrepor ou repetir trechos. Liste cada receita UMA vez; se houver mais de uma receita diferente, separe.
 Se não houver receita nas imagens, responda eh_receita=false e receitas vazio. Nunca invente ingrediente, quantidade ou passo que não esteja escrito.
 Palavras ou números RISCADOS são erros corrigidos por quem escreveu: ignore o que está riscado e use a correção escrita ao lado ou acima.
-COMO ORGANIZAR (o mais importante). O sistema guarda o prato (ex.: "Coxinha", "Bolo", "Sorvete"), dentro dele os recheios ou sabores, e as coberturas. Devolva um item separado para cada bloco, mesmo que esteja tudo na mesma folha:
+COMO ORGANIZAR (o mais importante).
+PRIMEIRO veja se é uma receita COMPOSTA: um produto feito de vários preparos que entram TODOS juntos nele (ex.: bolo com massa, redução, brigadeiro, recheio e calda). Nesse caso devolva UM só item, tipo="principal", nome = nome do produto, pertence="", rende = fatias ou unidades do produto, ingredientes=[] (tudo vai dentro de preparos), modo_preparo = a montagem. Cada preparo da folha vira um item em "preparos", com o MESMO nome e na MESMA ordem da folha, sem juntar, renomear nem criar outros:
+- rende_g: quanto o preparo inteiro rende, se estiver escrito; senão 0.
+- ingredientes: só os ingredientes comprados desse preparo, nas quantidades da receita inteira (não reduza pela parte usada).
+- leva_preparos: quando um preparo leva outro preparo da folha como ingrediente (ex.: "534 g de brigadeiro branco"), registre aqui o nome exato e os gramas, e NÃO repita em ingredientes.
+- usa_direto_g: quantos gramas desse preparo vão DIRETO no produto final, somando todas as camadas e coberturas (ex.: "2 camadas" de cerca de 320 g cada = 640 quando isso bate com o rendimento do preparo). Se o preparo só entra dentro de outro preparo, use 0.
+- usa_direto_fracao: use no lugar dos gramas quando a folha disser "metade" (0.5), "toda" (1) etc.; senão 0.
+- Se houver ficha de custo ou precificação dizendo quanto de cada preparo entra no produto, siga a ficha. A ficha e seus campos em branco não são receitas. Opcionais ("se colocar por cima") não entram na conta.
+SENÃO, se forem variações que se ESCOLHEM (um sabor OU outro, um recheio OU outro), ou receitas soltas, use as regras abaixo, com preparos=[]. O sistema guarda o prato (ex.: "Coxinha", "Bolo", "Sorvete"), dentro dele os recheios ou sabores, e as coberturas. Devolva um item separado para cada bloco, mesmo que esteja tudo na mesma folha:
 - tipo="principal": o prato ou a massa, que vale para qualquer recheio. nome = nome do prato, sem o sabor. pertence="".
 - tipo="Recheio": o recheio de um salgado, bolo, torta ou doce. nome = só o nome ("Recheio de frango" vira "Frango"). pertence = nome do prato.
 - tipo="Sabor": uma variação de sabor (sorvete, geladinho, mousse, suco) ou quando a folha escrever "sabor". nome = só o sabor. pertence = nome do prato.
@@ -51,7 +65,7 @@ nome: só o ingrediente, sem quantidade, unidade nem "de", ortografia corrigida 
 quantidade e unidade: separe o número da unidade mesmo se estiverem grudados. Frações como 1/2 viram 0.5. Itens contados (ovos, gemas) usam "un".
 Medidas caseiras (xícara, colher, copo, lata, caixinha, pitada, dente) devem ser convertidas com convertido=true, usando a medida que o ingrediente tem na lista quando houver; senão g para sólidos e ml para líquidos. Referências: xícara = 240 ml (farinha 120 g, açúcar 180 g, chocolate em pó 90 g, manteiga 200 g); colher de sopa = 15 ml (sólidos 12 g); colher de chá = 5 ml (sólidos 4 g); lata de leite condensado = 395 g; caixinha de creme de leite = 200 g; pitada = 1 g.
 Quando não houver quantidade ("a gosto"), use quantidade=0. Caso contrário convertido=false.`;
-  const partes = [pedido, ...imagens.map(u => ({ inlineData: { mimeType: 'image/jpeg', data: u.split(',')[1] } }))];
+  const partes = [pedido, ...imagens.map(u => ({ inlineData: { mimeType: u.slice(5, u.indexOf(';')), data: u.split(',')[1] } }))];
   aoAndar(15, 'Preparando…');
   let falha;
   for (const [n, model] of MODELOS.entries()) {
@@ -97,15 +111,39 @@ function semCobertura(lista) {
   return saida;
 }
 
+const limpa = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+// preparos de uma receita composta: rendimento, fração que vai direto e o que entra dentro de quê
+function montarPreparos(lista, n, linha) {
+  const ps = (lista || []).slice(0, 20).map(x => ({ x, name: String(x.nome || 'Preparo').slice(0, 60), rende: n(x.rende_g), prep: String(x.modo_preparo || '').slice(0, 2000) }));
+  const contem = ps.map(p => (p.x.leva_preparos || []).map(c => ({ nome: String(c.nome || '').slice(0, 60), g: n(c.gramas) })).filter(c => c.g && ps.some(o => o !== p && limpa(o.name) === limpa(c.nome))));
+  ps.forEach((p, i) => { if (!p.rende) p.rende = Math.round([...(p.x.ingredientes || []).filter(g => ['g', 'ml'].includes(g.unidade)).map(g => n(g.quantidade)), ...contem[i].map(c => c.g)].reduce((a, b) => a + b, 0)); });
+  return ps.map((p, i) => {
+    const dentro = contem.flat().filter(c => limpa(c.nome) === limpa(p.name)).reduce((a, c) => a + c.g, 0);
+    let usa = n(p.x.usa_direto_fracao) ? n(p.x.usa_direto_fracao) * p.rende : n(p.x.usa_direto_g);
+    if (dentro && Math.abs(usa - dentro) <= 2) usa = 0;          // não contar duas vezes o que já está dentro de outro
+    if (!usa && !dentro) usa = p.rende;                          // sem indicação: vai tudo
+    if (p.rende && Math.abs(usa - p.rende) <= p.rende * .02) usa = p.rende;
+    return { name: p.name, rende: p.rende, usa: Math.round(usa * 10) / 10, contem: contem[i], prep: p.prep };
+  });
+}
+
 export function montarReceitas(r) {
   const n = v => (Number.isFinite(+v) && +v > 0 ? +v : 0);
   if (!r?.eh_receita) return [];
   const maiuscula = t => String(t || '').trim().replace(/^./, c => c.toUpperCase()).slice(0, 60);
   const ordem = { principal: 0, Recheio: 1, Sabor: 2, Cobertura: 3 };
-  return semCobertura((r.receitas || []).filter(x => x.ingredientes?.length)).slice(0, 10).sort((a, b) => (ordem[a.tipo] || 0) - (ordem[b.tipo] || 0)).map((x, k) => ({
+  const linha = i => ({ raw: String(i.texto || '').slice(0, 100), name: String(i.nome || '').slice(0, 60), qty: n(i.quantidade), unit: UN.includes(i.unidade) ? i.unidade : 'un', approx: !!i.convertido });
+  const lista = (r.receitas || []).map(x => {
+    const ps = x.preparos || [];
+    if (ps.length && (x.tipo || 'principal') === 'principal') return x;
+    return { ...x, preparos: [], ingredientes: [...(x.ingredientes || []), ...ps.flatMap(p => p.ingredientes || [])] };
+  }).filter(x => x.ingredientes?.length || x.preparos?.length);
+  return semCobertura(lista.map(x => ({ ...x, ingredientes: x.ingredientes || [] }))).slice(0, 10).sort((a, b) => (ordem[a.tipo] || 0) - (ordem[b.tipo] || 0)).map((x, k) => ({
     criada: Date.now() - k, name: maiuscula(String(x.nome || '').replace(/^\s*(receita|recheio|sabor|cobertura|calda)\s+((de|da|do|para)\s+)?/i, '')),
     tipo: String(x.tipo || 'principal'), pertence: maiuscula(x.pertence),  yield: n(x.rende), prep: String(x.modo_preparo || '').slice(0, 5000),
-    items: x.ingredientes.slice(0, 60).map(i => ({ raw: String(i.texto || '').slice(0, 100), name: String(i.nome || '').slice(0, 60), qty: n(i.quantidade), unit: UN.includes(i.unidade) ? i.unidade : 'un', approx: !!i.convertido }))
+    preparos: montarPreparos(x.preparos, n, linha),
+    items: [...x.ingredientes.map(linha), ...(x.preparos || []).slice(0, 20).flatMap((p, k) => (p.ingredientes || []).map(i => ({ ...linha(i), pr: k })))].slice(0, 90)
   }));
 }
 
